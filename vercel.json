@@ -2,7 +2,8 @@
   "git": {
     "deploymentEnabled": {
       "docs/privacy-policy-20261025": false,
-      "fix/booking-operations-followup": false
+      "fix/booking-operations-followup": false,
+      "fix/mobile-contract-review": false
     }
   }
 }

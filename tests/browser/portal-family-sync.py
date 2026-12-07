@@ -60,7 +60,8 @@ def main():
    if webkit:return p.webkit.launch(headless=True,executable_path=os.environ.get('WEBKIT_EXECUTABLE'))
    return p.chromium.launch(executable_path=os.environ.get('CHROMIUM_EXECUTABLE','/usr/lib/chromium/chromium'),headless=True,args=['--no-sandbox','--disable-crashpad-for-testing','--single-process','--no-zygote','--disable-dev-shm-usage','--disable-background-networking'])
   browser=launch()
-  options=p.devices['iPad Pro 11 landscape'].copy() if webkit else {'viewport':{'width':1280,'height':900}}
+  device=os.environ.get('ADWAA_DEVICE') or ('iPad Pro 11 landscape' if webkit else '')
+  options=p.devices[device].copy() if device else {'viewport':{'width':1280,'height':900}}
   options.pop('default_browser_type',None)
   context=browser.new_context(service_workers='block',**options)
   def route_handler(route):
@@ -198,6 +199,12 @@ def main():
   admin.locator('#statusFilter').select_option('ملغي')
   admin.locator('[data-booking-period="upcoming"]').click()
   check(admin.locator('#statusFilter').input_value()=='' and 'Synthetic existing customer' in admin.locator('#bookingList').inner_text(),'changing period clears stale status and restores upcoming bookings')
+  if device:
+   finance_nav=admin.locator('#appRoot>nav>button[data-view="expenses"]')
+   check(finance_nav.is_visible() and 'المالية' in finance_nav.inner_text(),'finance navigation has a visible, accurate label')
+   if options['viewport']['width']<=760:
+    labels_fit=admin.locator('#appRoot>nav>button').evaluate_all("buttons=>buttons.filter(b=>b.getClientRects().length).every(b=>b.scrollWidth<=b.clientWidth&&b.clientHeight>=44)")
+    check(labels_fit,'phone navigation labels fit inside their touch targets')
   # Customer booking, contract preview and ordinary expense through the actual forms.
   db.core['customerCredits']=[{'id':'synthetic-credit','type':'credit','customerKey':'0500000000','amount':200,'sourceBookingId':'synthetic-source'}]
   admin.evaluate('loadRemoteData()')
@@ -225,11 +232,39 @@ def main():
   check(customer['paid']==450 and customer['customerCreditApplied']==150 and customer['payments'][0]['amount']==300,'saved deposit and credit are represented exactly once')
   check(len([row for row in db.core['customerCredits'] if row['type']=='debit' and row['targetBookingId']==customer['id'] and row['amount']==150])==1,'applied credit debits the ledger once')
   admin.evaluate('id=>openContractSendCenter(id)',customer['id'])
+  save_target=admin.locator('button[type="submit"][form="bookingForm"]').bounding_box()
+  delete_target=admin.locator('#deleteBookingBtn').bounding_box()
+  check(save_target and save_target['height']>=50,'save action is at least 50 CSS pixels tall')
+  check(delete_target and min(delete_target['width'],delete_target['height'])>=44,'delete action has at least a 44 by 44 CSS pixel touch target')
   with admin.expect_popup() as popup:
    admin.locator('[data-v92-action="contract-create"]').click()
   popup.value.locator('body').wait_for()
   check('Synthetic contract customer' in popup.value.locator('body').inner_text(),'contract preview opens with the saved customer')
-  popup.value.close()
+  document=popup.value
+  if device:
+   metrics=document.evaluate("""() => {
+     const sheet=document.querySelector('.page');
+     const terms=document.querySelector('.terms');
+     const grid=document.querySelector('.grid');
+     return {viewport:innerWidth, overflow:document.documentElement.scrollWidth,
+       width:sheet.getBoundingClientRect().width, terms:parseFloat(getComputedStyle(terms).fontSize),
+       columns:getComputedStyle(grid).gridTemplateColumns.trim().split(/\\s+/).length,
+       scale:window.visualViewport?.scale};
+   }""")
+   expected_width=options['viewport']['width']
+   check(abs(metrics['viewport']-expected_width)<=1 and metrics['overflow']<=metrics['viewport']+1 and metrics['width']<=metrics['viewport']+1 and metrics['terms']>=16 and abs((metrics['scale'] or 1)-1)<0.02,'contract fits the device viewport at readable size and default zoom')
+   check(metrics['columns']==(1 if expected_width<=560 else 2),'contract fields flow into the appropriate screen columns')
+   document.emulate_media(media='print')
+   print_layout=document.evaluate("""() => ({
+     width:document.querySelector('.page').getBoundingClientRect().width,
+     columns:getComputedStyle(document.querySelector('.grid')).gridTemplateColumns.trim().split(/\\s+/).length,
+     padding:parseFloat(getComputedStyle(document.querySelector('.page')).paddingTop),
+     toolbar:getComputedStyle(document.querySelector('.actions')).display
+   })""")
+   check(abs(print_layout['width']-210/25.4*96)<1 and abs(print_layout['padding']-14/25.4*96)<1 and print_layout['columns']==2 and print_layout['toolbar']=='none','print retains A4 width, margins, two columns and a hidden toolbar')
+   if not webkit:
+    document.pdf(path=str(OUT/'contract-print.pdf'),prefer_css_page_size=True)
+  document.close()
   admin.wait_for_function("window.__adwaaLastPersistResult?.ok===true")
   admin.evaluate("closeModal('bookingModal');openExpense()")
   admin.locator('#eTitle').fill('Synthetic ordinary expense')
