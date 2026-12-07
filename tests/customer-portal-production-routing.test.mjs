@@ -29,7 +29,7 @@ test('Production لا يحمل عميل البوابة القديم ويحمّل
   assert.match(subscription,/runtimeEnvironment==='production'\)return;window\.__adwaaPortalCalendarConsistencyInstalled=true;const script=document\.createElement\('script'\);script\.async=false;script\.src='portal-admin-client\.js\?v=20260819-3'/);
   assert.match(subscription,/setTimeout\(\(\)=>\{const script=document\.createElement\('script'\);script\.async=false;script\.src='portal-dedicated-backend-compat\.js\?v=20260916-5'/);
   const dedicatedIndex=subscription.indexOf("portal-dedicated-backend-compat.js?v=20260916-5");
-  const depositIndex=subscription.indexOf("deposit-input-stability.js?v=20260916-1");
+  const depositIndex=subscription.indexOf("deposit-input-stability.js?v=20261207-1");
   assert.ok(dedicatedIndex>depositIndex,'dedicated portal bridge must load after runtime feature wrappers');
 });
 

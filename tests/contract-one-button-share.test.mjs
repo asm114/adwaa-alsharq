@@ -14,14 +14,14 @@ test('مركز العقد يستخدم زر مشاركة ملف واحد ويو�
   assert.match(js,/أرسل إلى:/);
   assert.match(js,/navigator\.canShare\(\{files:\[file\]\}\)/);
   assert.match(js,/navigator\.share\(\{title:`عقد \$\{name\}`/);
-  assert.match(js,/v92RecordOperation\('contract','created'\)/);
-  assert.match(js,/v92RecordOperation\('contract','sent'\)/);
+  assert.match(js,/v92RecordOperation\('contract','created',booking\.id\)/);
+  assert.match(js,/v92RecordOperation\('contract','sent',booking\.id\)/);
 });
 
 test('مستلم العقد يرجع إلى بيانات الحجز المحفوظة ويتحدث عند فتح الحجز',async()=>{
   const js=await read('contract-one-button-share.js');
-  assert.match(js,/form\?\.name\|\|booking\?\.name/);
-  assert.match(js,/form\?\.phone\|\|booking\?\.phone/);
+  assert.match(js,/booking\?\.name/);
+  assert.match(js,/booking\?\.phone/);
   assert.match(js,/installOpenBookingRefresh/);
   assert.match(js,/\[0,80,250,700\]\.forEach/);
 });
@@ -36,5 +36,5 @@ test('تحديث مشاركة العقد لا يستخدم مراقب DOM دائ
 
 test('تحميل مشاركة العقد بزر واحد مرتبط بتحسين المستند',async()=>{
   const js=await read('document-preview-controls.js');
-  assert.match(js,/contract-one-button-share\.js\?v=20260819-3/);
+  assert.match(js,/contract-one-button-share\.js\?v=20261207-1/);
 });

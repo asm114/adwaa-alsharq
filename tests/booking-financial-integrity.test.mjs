@@ -25,7 +25,7 @@ test('التطبيع العام لا يستطيع مسح سجل الدفعات �
 test('الحفظ المباشر يجهز سجل الدفعات ويتحقق منه بعد الكتابة',async()=>{
   const config=await read('supabase-config.staging.js');
   assert.match(config,/BookingPaymentHistory\?\.prepareBookingForSave/);
-  assert.match(config,/BookingFinancialCore\?\.withFormSaveScope/);
+  assert.doesNotMatch(config,/withFormSaveScope/);
   assert.match(config,/التطبيع غيّر سجل الدفعات/);
   assert.match(config,/سجل الدفعات في Supabase لا يطابق/);
 });

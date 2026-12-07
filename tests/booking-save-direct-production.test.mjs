@@ -26,14 +26,12 @@ test('direct save surfaces real Supabase update errors',async()=>{
 
 test('production config owns booking submit and verifies Supabase before closing',async()=>{
   const config=await read('supabase-config.staging.js');
-  assert.match(config,/BOOKING_SAVE_VERSION='20260922-1'/);
+  assert.match(config,/BOOKING_SAVE_VERSION='20261207-2'/);
   assert.match(config,/document\.addEventListener\('submit'/);
   assert.match(config,/event\.target\?\.id!=='bookingForm'/);
   assert.match(config,/event\.stopImmediatePropagation\(\)/);
   assert.match(config,/writeStateAndVerifyBooking/);
-  assert.match(config,/\.from\('app_state'\)/);
-  assert.match(config,/\.update\(payload\)/);
-  assert.match(config,/\.select\('data,updated_at'\)/);
+  assert.match(config,/queueCoreWrite\(\(\)=>writeCoreSnapshot\(snapshot\)\)/);
   assert.match(config,/closeModal\('bookingModal'\)/);
   assert.ok(!config.includes('booking-save-direct-production.js?v=20260916-2'));
   assert.ok(!config.includes('booking-persist-update-path.js?v=20260916-2'));
@@ -44,20 +42,10 @@ test('direct booking save verifies JSONB payment values independently of object 
   const deposit={id:'deposit',type:'deposit',amount:200,method:'bank'};
   const balance={id:'balance',type:'payment',amount:500,method:'cash'};
   const booking={id:'booking',code:'1',total:700,paid:700,payments:[deposit,balance]};
-  let stored;
   let paymentsAfterWrite;
-  const query={
-    update(payload){stored=JSON.parse(JSON.stringify(payload.data));return this},
-    eq(){return this},
-    select(columns){this.columns=columns;return this},
-    async maybeSingle(){
-      return this.columns!=='id'
-        ? {data:{data:{bookings:[{...stored.bookings[0],payments:paymentsAfterWrite}]}}}
-        : {data:{id:'main'}};
-    }
-  };
-  const window={supabaseClient:{from(){return query}}};
-  const context=vm.createContext({window,URL,db:{bookings:[booking]},normalizeDB:state=>state});
+  const window={supabaseClient:{}};
+  const writeCoreSnapshot=async snapshot=>({data:{bookings:[{...snapshot.bookings[0],payments:paymentsAfterWrite}]}});
+  const context=vm.createContext({window,URL,db:{bookings:[booking]},queueCoreWrite:write=>write(),writeCoreSnapshot,normalizeDB:state=>state});
   vm.runInContext(await read('booking-financial-core.js'),context);
   const config=await read('supabase-config.staging.js');
   vm.runInContext(config.replace(/\}\)\(\);\s*$/,'window.verifyBooking=writeStateAndVerifyBooking;})();'),context);

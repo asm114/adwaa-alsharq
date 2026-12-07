@@ -14,16 +14,22 @@ class Database:
  def __init__(self):
   self.core={'bookings':[{'id':'existing-customer','code':'TEST-EXISTING','name':'Synthetic existing customer','phone':'','date':'2026-10-20','type':'يومي','stayDays':1,'recordType':'customer','status':'غير مؤكد','total':1000,'paid':0,'payments':[],'commissionSnapshot':{'status':'no_commission','amount':0},'createdAt':'2026-10-01T12:00:00Z','updatedAt':'2026-10-01T12:00:00Z'}], 'expenses':[],'maintenanceJobs':[],'subscriptions':[],'accountingNotes':[],'notifications':[],'customerNotes':{},'customerCredits':[],'resortAccount':{'calibration':None,'manualMovements':[]},'settings':{'commissionEnabled':False,'resortStatus':'ready','calendarMode':'both'},'seq':2}
   self.periods=[{'id':'customer-20','start_date':'2026-10-20','end_date':'2026-10-20','source_type':'booking','booking_id':'existing-customer'}, {'id':'manual-22','start_date':'2026-10-22','end_date':'2026-10-22','source_type':'manual','booking_id':None}, {'id':'legacy-23','start_date':'2026-10-23','end_date':'2026-10-23','source_type':'legacy','booking_id':None}, {'id':'unknown-24','start_date':'2026-10-24','end_date':'2026-10-24','source_type':'booking','booking_id':'not-in-local-state'}]
-  self.initial=copy.deepcopy(self.periods);self.operations=[];self.fail_insert=False;self.fail_core=False;self.fail_portal_read=False;self.counter=0
+  self.initial=copy.deepcopy(self.periods);self.operations=[];self.fail_insert=False;self.fail_core=False;self.fail_portal_read=False;self.counter=0;self.revision='2026-10-15T12:00:00.000Z'
  def run(self,source,q):
   self.operations.append(copy.deepcopy(q));table=q['table'];op=q['op'];payload=q.get('payload');single=q.get('single')
   def result(data=None,error=None):return {'data':copy.deepcopy(data),'error':error,'count':0}
   def error(message):return result(error={'message':message})
   if table=='app_state':
    if self.fail_core:return error('Isolated core disconnected')
-   if op in ['update','upsert']:
+   if op in ['update','upsert','insert']:
+    conditions=dict(q['filters'])
+    if op=='insert':return error('Synthetic main row already exists')
+    assert 'updated_at' in conditions,'unguarded app_state write'
+    if 'updated_at' in conditions and conditions['updated_at']!=self.revision:return result()
     if payload and 'data' in payload:self.core=copy.deepcopy(payload['data'])
-   return result({'id':'main','data':self.core,'updated_at':'2026-10-15T12:00:00Z'} if single else [{'id':'main','data':self.core}])
+    self.revision=payload['updated_at']
+   row={'id':'main','data':self.core,'updated_at':self.revision}
+   return result(row if single else [row])
   if table=='customer_portal_unavailable_periods':
    if op=='select':return error('Isolated portal disconnected') if self.fail_portal_read else result(self.periods)
    matches=lambda row:all(str(row.get(k))==str(v) for k,v in q['filters'])
@@ -49,12 +55,14 @@ def main():
   if not value:raise AssertionError(label)
   checks.append(label);print('PASS',label,flush=True)
  with sync_playwright() as p:
-  browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_EXECUTABLE','/usr/lib/chromium/chromium'),headless=True,args=['--no-sandbox','--disable-crashpad-for-testing','--single-process','--no-zygote','--disable-dev-shm-usage','--disable-background-networking'])
-  context=browser.new_context(service_workers='block',viewport={'width':1280,'height':900})
-  context.expose_binding('__qaQuery',db.run)
-  # Start the synthetic administration cache with the same synthetic core state.
-  # No cached or remote production data is read by this test.
-  context.add_init_script("if(location.hostname==='admin.test')localStorage.setItem('adwaaDB',"+json.dumps(json.dumps(db.core))+");")
+  webkit=os.environ.get('ADWAA_BROWSER')=='webkit'
+  def launch():
+   if webkit:return p.webkit.launch(headless=True,executable_path=os.environ.get('WEBKIT_EXECUTABLE'))
+   return p.chromium.launch(executable_path=os.environ.get('CHROMIUM_EXECUTABLE','/usr/lib/chromium/chromium'),headless=True,args=['--no-sandbox','--disable-crashpad-for-testing','--single-process','--no-zygote','--disable-dev-shm-usage','--disable-background-networking'])
+  browser=launch()
+  options=p.devices['iPad Pro 11 landscape'].copy() if webkit else {'viewport':{'width':1280,'height':900}}
+  options.pop('default_browser_type',None)
+  context=browser.new_context(service_workers='block',**options)
   def route_handler(route):
    u=urlparse(route.request.url)
    roots={'admin.test':ROOT,'portal.test':ROOT/'resort','standalone.test':PORTAL,'embedded.test':ROOT/'customer-portal'}
@@ -72,10 +80,29 @@ def main():
     html=re.sub(r'<link\b[^>]*https://fonts\.(?:googleapis|gstatic)\.com[^>]*>','',html)
     content=html.encode()
    route.fulfill(status=200,content_type=mimetypes.guess_type(file.name)[0] or 'application/octet-stream',body=content)
-  context.route('**/*',route_handler)
+  def isolate(target):
+   target.expose_binding('__qaQuery',db.run)
+   # Keep the fixture calendar in its booking month regardless of the runner date.
+   target.add_init_script("""{
+    const RealDate=Date, offset=RealDate.parse('2026-10-15T12:00:00Z')-RealDate.now();
+    window.Date=class extends RealDate {
+      constructor(...args){super(...(args.length?args:[RealDate.now()+offset]));}
+      static now(){return RealDate.now()+offset;}
+    };
+  }""")
+
+   # Start the synthetic administration cache with the same synthetic core state.
+   # No cached or remote production data is read by this test.
+   target.add_init_script("if(location.hostname==='admin.test'&&!localStorage.getItem('adwaaDB'))localStorage.setItem('adwaaDB',"+json.dumps(json.dumps(db.core))+");")
+   target.route('**/*',route_handler)
+  isolate(context)
   admin=context.new_page();admin.on('pageerror',lambda e:errors.append(str(e)));admin.on('dialog',lambda d:d.accept())
   admin.goto('https://admin.test/',wait_until='load')
-  admin.wait_for_function("typeof syncPortalAvailabilityFromBookings==='function' && window.portalAdminAuthState?.ready===true && window.__adwaaAuthoritativeBookingSubmitInstalled && remoteReady===true",timeout=20000)
+  try:
+   admin.wait_for_function("typeof syncPortalAvailabilityFromBookings==='function' && window.portalAdminAuthState?.ready===true && window.__adwaaAuthoritativeBookingSubmitInstalled && remoteReady===true",timeout=20000)
+  except Exception:
+   print('ADMIN STARTUP',errors,admin.evaluate("({status:document.getElementById('syncStatus').textContent,errors:window.__qaErrors,portal:window.portalAdminAuthState?.ready})"),flush=True)
+   raise
   print('ADMIN READY',flush=True)
   (OUT/'debug-state.json').write_text(json.dumps({'core':db.core,'local':admin.evaluate('db'),'operations':db.operations,'errors':errors},ensure_ascii=False,indent=2))
   check(admin.evaluate("db.bookings.some(row=>row.id==='existing-customer')"),'pre-existing synthetic booking loaded from core before any action')
@@ -109,7 +136,7 @@ def main():
    admin.locator('button[type="submit"][form="bookingForm"]').click()
    admin.wait_for_function("window.__adwaaLastBookingSaveConfirmed && !window.__adwaaAuthoritativeBookingSaveBusy",timeout=15000)
    result=admin.evaluate('window.__adwaaLastBookingSaveConfirmed')
-   (OUT/'debug-state.json').write_text(json.dumps({'core':db.core,'local':admin.evaluate('db'),'operations':db.operations,'errors':errors},ensure_ascii=False,indent=2))
+   (OUT/'debug-state.json').write_text(json.dumps({'core':db.core,'local':admin.evaluate('db'),'operations':db.operations,'errors':errors,'save_result':result},ensure_ascii=False,indent=2))
    check(any(row['id']=='existing-customer' for row in db.core['bookings']),'existing synthetic booking retained after save')
    check(result['ok'] is True and result['portalSynced']==expect_sync,'actual form save confirmed: '+status+' '+str(date)+' sync='+str(expect_sync))
    return result['id']
@@ -166,6 +193,96 @@ def main():
   db.fail_portal_read=False
   existing=next(row for row in db.core['bookings'] if row['id']=='existing-customer')
   check(existing['total']==1000 and existing['paid']==0 and existing.get('payments',[])==[] and not db.core.get('expenses'),'existing synthetic reservation financial values remain unchanged')
+  admin.evaluate("switchView('bookings')")
+  admin.locator('[data-booking-period="all"]').click()
+  admin.locator('#statusFilter').select_option('ملغي')
+  admin.locator('[data-booking-period="upcoming"]').click()
+  check(admin.locator('#statusFilter').input_value()=='' and 'Synthetic existing customer' in admin.locator('#bookingList').inner_text(),'changing period clears stale status and restores upcoming bookings')
+  # Customer booking, contract preview and ordinary expense through the actual forms.
+  db.core['customerCredits']=[{'id':'synthetic-credit','type':'credit','customerKey':'0500000000','amount':200,'sourceBookingId':'synthetic-source'}]
+  admin.evaluate('loadRemoteData()')
+  admin.evaluate("openBooking(null,'2026-10-31')")
+  admin.locator('#bName').fill('Synthetic contract customer')
+  admin.locator('#bPhone').fill('0500000000')
+  admin.locator('#nativeBookingSteps [data-native-step="1"]').click()
+  admin.locator('#bTotal').fill('1000')
+  admin.locator('#bookingDepositAmount').fill('300')
+  admin.locator('#customerCreditUse').fill('150')
+  admin.locator('#bookingPaymentAddToggle').click()
+  admin.locator('#paymentFillRemainingButton').click()
+  check(admin.locator('#paymentAmount').input_value()=='550','remaining payment subtracts cash deposit and applied credit')
+  submit=admin.locator('button[type="submit"][form="bookingForm"]')
+  admin.locator('#bookingDepositAmount').fill('900')
+  admin.evaluate('window.__adwaaLastBookingSaveConfirmed=null')
+  submit.click()
+  admin.wait_for_function("window.__adwaaLastBookingSaveConfirmed?.ok===false && !window.__adwaaAuthoritativeBookingSaveBusy")
+  check(admin.locator('#bookingDepositAmount').input_value()=='900' and not any(row['name']=='Synthetic contract customer' for row in db.core['bookings']),'excess deposit and credit are rejected without silently reducing the amount or writing a booking')
+  admin.locator('#bookingDepositAmount').fill('300')
+  admin.evaluate('window.__adwaaLastBookingSaveConfirmed=null')
+  submit.click()
+  admin.wait_for_function("!window.__adwaaAuthoritativeBookingSaveBusy && window.__adwaaLastBookingSaveConfirmed?.portalSynced===true")
+  customer=next(row for row in db.core['bookings'] if row['name']=='Synthetic contract customer')
+  check(customer['paid']==450 and customer['customerCreditApplied']==150 and customer['payments'][0]['amount']==300,'saved deposit and credit are represented exactly once')
+  check(len([row for row in db.core['customerCredits'] if row['type']=='debit' and row['targetBookingId']==customer['id'] and row['amount']==150])==1,'applied credit debits the ledger once')
+  admin.evaluate('id=>openContractSendCenter(id)',customer['id'])
+  with admin.expect_popup() as popup:
+   admin.locator('[data-v92-action="contract-create"]').click()
+  popup.value.locator('body').wait_for()
+  check('Synthetic contract customer' in popup.value.locator('body').inner_text(),'contract preview opens with the saved customer')
+  popup.value.close()
+  admin.wait_for_function("window.__adwaaLastPersistResult?.ok===true")
+  admin.evaluate("closeModal('bookingModal');openExpense()")
+  admin.locator('#eTitle').fill('Synthetic ordinary expense')
+  admin.locator('#eAmount').fill('75')
+  db.fail_core=True
+  admin.locator('#expenseModal button[type="submit"]').click()
+  admin.locator('#expenseModal .workspace-form-status.error').wait_for()
+  expense_id=admin.locator('#eId').input_value()
+  db.fail_core=False
+  admin.locator('#expenseModal button[type="submit"]').click()
+  admin.locator('#expenseModal').wait_for(state='hidden')
+  check(len(db.core['expenses'])==1 and db.core['expenses'][0]['id']==expense_id and db.core['expenses'][0]['amount']==75,'finance retry saves one expense with the same ID')
+  check(any(row['id']==customer['id'] and row['paid']==450 for row in db.core['bookings']),'finance write preserves confirmed booking and payments')
+  # Separate browser contexts share the synthetic server but never share storage or sessions.
+  other_browser=launch()
+  other_context=other_browser.new_context(service_workers='block',**options)
+  isolate(other_context)
+  other=other_context.new_page()
+  other.on('pageerror',lambda error:errors.append(str(error)))
+  other.on('dialog',lambda dialog:dialog.accept())
+  other.goto('https://admin.test/',wait_until='load')
+  ready="window.__adwaaAuthoritativeBookingSubmitInstalled && remoteReady===true && portalAdminAuthState?.ready"
+  other.wait_for_function(ready)
+  def stage(page,date):
+   page.evaluate('date=>openBooking(null,date)',date)
+   page.locator('#bRecordType').select_option('family')
+   page.evaluate('window.__adwaaLastBookingSaveConfirmed=null')
+  stage(admin,'2026-10-30')
+  stage(other,'2026-11-01')
+  for page in (admin,other):
+   page.evaluate("document.getElementById('bookingForm').requestSubmit()")
+  for page in (admin,other):
+   page.wait_for_function("window.__adwaaLastBookingSaveConfirmed && !window.__adwaaAuthoritativeBookingSaveBusy")
+  results=[page.evaluate('window.__adwaaLastBookingSaveConfirmed') for page in (admin,other)]
+  check(sum(bool(row['ok']) for row in results)==1,'two stale clients cannot overwrite each other or replace the winning booking')
+  winner=admin if results[0]['ok'] else other
+  loser=other if winner==admin else admin
+  losing_id=next(row['id'] for row in results if not row['ok'])
+  loser.reload(wait_until='load')
+  loser.wait_for_function("document.getElementById('exportPendingCore').hidden===false")
+  check(loser.evaluate("id=>db.bookings.some(row=>row.id===id)",losing_id) and not any(row['id']==losing_id for row in db.core['bookings']),'reload restores the conflicting local booking without writing over the winner')
+  stage(winner,'2026-11-02')
+  db.fail_core=True
+  winner.evaluate("document.getElementById('bookingForm').requestSubmit()")
+  winner.wait_for_function("window.__adwaaLastBookingSaveConfirmed?.ok===false && !window.__adwaaAuthoritativeBookingSaveBusy")
+  pending_id=winner.evaluate('window.__adwaaLastBookingSaveConfirmed.id')
+  db.fail_core=False
+  winner.reload(wait_until='load')
+  winner.wait_for_function(ready)
+  check(len([row for row in db.core['bookings'] if row['id']==pending_id])==1,'refresh replays an unconfirmed booking once when its base is still current')
+  winner.wait_for_function("window.portalBookingSyncLastResult?.ok===true")
+  check(len([row for row in db.periods if row['booking_id']==pending_id])==1,'recovered booking creates exactly one availability closure')
+  other_context.close();other_browser.close()
   check(not external,'no application request escaped the four isolated test origins')
   check(not errors,'no unhandled browser page errors: '+str(errors))
   paths=['supabase-config.staging.js','portal-booking-sync-stable.js','portal-final-admin.js','resort/index.html','resort/portal.js','resort/portal-pricing-days.js','customer-portal/portal.js']
