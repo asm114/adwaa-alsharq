@@ -441,16 +441,16 @@ test('تقوية الميزات النهائية تنظف الرفع الفاش�
 
 test('فحص النظام يدعم app_state في Staging دون owner_id أو تعطيل RLS',async()=>{
   const [html,config]=await Promise.all([read('index.html'),read('supabase-config.staging.js')]);
-  const legacyWrites=html.match(/\.upsert\(\{id:STATE_ROW_ID,data:(?:db|next),updated_at:/g)||[];
-  assert.equal(legacyWrites.length,3);
+  assert.match(html,/\.update\(payload\)\.eq\('id',STATE_ROW_ID\)\.eq\('updated_at',revision\)/);
+  assert.match(html,/\.insert\(\{id:STATE_ROW_ID,\.\.\.payload\}\)/);
   assert.match(html,/async function runSystemDatabaseHealthCheck\(\)/);
   assert.match(html,/window\.ADWAA_SUPABASE_CONFIG/);
   assert.match(config,/STAGING_PROJECT_REF='ztqqdjryvecscidxxbfe'/);
   assert.match(config,/PRODUCTION_PROJECT_REF='pgdvlklpyrvmwzitsmbw'/);
   assert.match(config,/projectRef===PRODUCTION_PROJECT_REF/);
-  assert.match(html,/\.select\('data'\)/);
+  assert.match(html,/\.select\('data,updated_at'\)/);
   assert.match(html,/\.select\('id,data,updated_at'\)/);
-  assert.match(html,/\.update\(\{updated_at:row\.updated_at\}\)\.eq\('id',STATE_ROW_ID\)/);
+  assert.match(html,/\.update\(\{updated_at:row\.updated_at\}\)\.eq\('id',STATE_ROW_ID\)\.eq\('updated_at',row\.updated_at\)/);
   assert.match(html,/written\.id===STATE_ROW_ID/);
   assert.match(html,/تم تأكيد القراءة والكتابة على سجل المدير نفسه في Supabase/);
   assert.match(html,/الكتابة الاختبارية ناجحة/);

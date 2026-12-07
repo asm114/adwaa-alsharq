@@ -8,7 +8,7 @@ const PRODUCTION_PUBLISHABLE_KEY='sb_publishable_BFTIR_8VK2qQuKnl2c-jDA_cMnWz0E-
 const PRODUCTION_GITHUB_HOST='asm114.github.io';
 const PRODUCTION_GITHUB_PATH='/adwaa-alsharq';
 const PRODUCTION_VERCEL_HOST='adwaa-alsharq.vercel.app';
-const BOOKING_SAVE_VERSION='20261207-1';
+const BOOKING_SAVE_VERSION='20261207-2';
 const hostname=String(window.location?.hostname||'').toLowerCase();
 const pathname=String(window.location?.pathname||'');
 const isProductionGithubPages=hostname===PRODUCTION_GITHUB_HOST&&(
@@ -60,12 +60,6 @@ function showBookingSaveStatus(state,title,detail=''){
 
 function bookingField(id){return document.getElementById(id)}
 function cloneState(value){return JSON.parse(JSON.stringify(value))}
-function formatSupabaseError(prefix,error){
-  const message=String(error?.message||error||'خطأ غير معروف');
-  const code=String(error?.code||'').trim();
-  return new Error(`${prefix}: ${message}${code?` [${code}]`:''}`);
-}
-
 function paymentLedgerSignature(rows){
   const payments=window.BookingFinancialCore.normalizePaymentRows(rows);
   // PostgreSQL jsonb can reorder object keys while preserving array order.
@@ -88,39 +82,8 @@ async function writeStateAndVerifyBooking(booking){
   const normalizedPayments=paymentLedgerSignature(normalizedLocal?.payments);
   if(normalizedPayments!==expectedPayments)throw new Error('تم إيقاف الحفظ لأن التطبيع غيّر سجل الدفعات قبل الكتابة.');
   const snapshot=cloneState(db);
-  return queueCoreWrite(()=>writeBookingSnapshot(client,booking,expectedPayments,snapshot));
-}
-
-async function writeBookingSnapshot(client,booking,expectedPayments,snapshot){
-  const payload={data:snapshot,updated_at:new Date().toISOString()};
-  let writeError;
-  try{
-    const updateResult=await client
-      .from('app_state')
-      .update(payload)
-      .eq('id','main')
-      .select('id')
-      .maybeSingle();
-    if(updateResult.error)throw formatSupabaseError('فشل UPDATE في Supabase',updateResult.error);
-
-    if(!updateResult.data?.id){
-      const upsertResult=await client
-        .from('app_state')
-        .upsert({id:'main',...payload})
-        .select('id')
-        .maybeSingle();
-      if(upsertResult.error)throw formatSupabaseError('فشل UPSERT في Supabase',upsertResult.error);
-      if(!upsertResult.data?.id)throw new Error('Supabase لم يؤكد كتابة سجل app_state.');
-    }
-  }catch(error){writeError=error}
-
-  const verifyResult=await client
-    .from('app_state')
-    .select('data,updated_at')
-    .eq('id','main')
-    .maybeSingle();
-  if(verifyResult.error)throw writeError||formatSupabaseError('فشل التحقق بعد الكتابة',verifyResult.error);
-  const remoteRows=Array.isArray(verifyResult.data?.data?.bookings)?verifyResult.data.data.bookings:[];
+  const verified=await queueCoreWrite(()=>writeCoreSnapshot(snapshot));
+  const remoteRows=Array.isArray(verified.data?.bookings)?verified.data.bookings:[];
   const remote=remoteRows.find(item=>String(item?.id||'')===String(booking.id));
   if(!remote)throw writeError||new Error(`تمت الكتابة لكن الحجز ${booking.code||booking.id} غير موجود في القراءة اللاحقة من Supabase.`);
 
@@ -133,7 +96,7 @@ async function writeBookingSnapshot(client,booking,expectedPayments,snapshot){
   if(Number(remote.customerCreditApplied||0)!==Number(booking.customerCreditApplied||0))throw new Error('رصيد العميل المستخدم لم يتطابق بعد الحفظ.');
   const remotePayments=paymentLedgerSignature(remote?.payments);
   if(remotePayments!==expectedPayments)throw new Error('سجل الدفعات في Supabase لا يطابق السجل المحفوظ محليًا.');
-  return remote;
+  return {booking:remote,hash:verified.hash};
 }
 
 async function saveBookingAuthoritatively(event){
@@ -226,14 +189,14 @@ async function saveBookingAuthoritatively(event){
     if(idInput)idInput.value=obj.id;
     window.BookingPaymentHistory?.bindSavedBooking?.(originalFormId,code,obj.id);
     try{localStorage.setItem('adwaaDB',JSON.stringify(db))}catch(storageErr){console.warn('تعذر حفظ النسخة المحلية',storageErr)}
-    const remote=await writeStateAndVerifyBooking(obj);
+    const {booking:remote,hash}=await writeStateAndVerifyBooking(obj);
 
     try{localStorage.setItem('adwaaDB',JSON.stringify(db))}catch(storageErr){console.warn('تعذر حفظ النسخة المحلية',storageErr)}
     remoteReady=true;
     lastSuccessfulWriteAt=new Date().toISOString();
     lastSuccessfulReadAt=lastSuccessfulWriteAt;
     lastSyncError='';
-    await markRemoteStateConfirmed(db);
+    await confirmPersistedSnapshot(hash);
     scheduleRenderAll();
     setSyncStatus('تم حفظ الإدارة، جارٍ مزامنة توفر البوابة…','');
     if(idInput)idInput.value=String(remote.id||obj.id);

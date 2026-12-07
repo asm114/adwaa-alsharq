@@ -1,7 +1,8 @@
 {
   "git": {
     "deploymentEnabled": {
-      "docs/privacy-policy-20261025": false
+      "docs/privacy-policy-20261025": false,
+      "fix/booking-operations-followup": false
     }
   }
 }

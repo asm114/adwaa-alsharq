@@ -84,9 +84,10 @@ function apply(){
 }
 function schedule(){if(frame)return;frame=requestAnimationFrame(()=>{frame=0;apply()})}
 function init(){
- const css=document.createElement('link');css.rel='stylesheet';css.href='native-resort-ui.css?v=20261102-native-1';document.head.append(css);
+ const css=document.createElement('link');css.rel='stylesheet';css.href='native-resort-ui.css?v=20261207-2';document.head.append(css);
  apply();new MutationObserver(schedule).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});
  window.addEventListener('adwaa-subscription-updated',schedule);
+ window.addEventListener('adwaa-open-booking-documents',()=>{booking();showStep(3)});
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();

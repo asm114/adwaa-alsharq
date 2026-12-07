@@ -128,7 +128,12 @@
     if(depositMethod&&dep?.method)depositMethod.value=dep.method;
     updatePaymentSummary();
     document.getElementById('bookingPaymentHistoryCard')?.classList.toggle('open',paymentPanelOpen&&!family);
-    const toggle=document.getElementById('bookingPaymentAddToggle');if(toggle){const later=paymentDraft.filter(item=>item.type!=='deposit').length;toggle.textContent=later?`💳 الدفعات الإضافية (${later})`:'➕ دفعة إضافية'}
+    const toggle=document.getElementById('bookingPaymentAddToggle');
+    if(toggle){
+      const later=paymentDraft.filter(item=>item.type!=='deposit').length;
+      const label=later?'💳 الدفعات الإضافية ('+later+')':'➕ دفعة إضافية';
+      if(toggle.textContent!==label)toggle.textContent=label;
+    }
     const list=document.getElementById('bookingPaymentHistoryList');if(!list)return;list.innerHTML=paymentDraft.length?paymentDraft.map((item,index)=>`<article class="payment-history-item"><div><h4>${index+1}. ${paymentTypeLabel(item.type)} — ${money(item.amount)}</h4><div class="meta">${paymentMethodLabel(item.method)} • ${escapeHtml(item.date||'—')}${item.note?`<br>${escapeHtml(item.note)}`:''}</div></div>${item.type==='deposit'?'':`<button class="danger small" type="button" onclick="deleteBookingPayment('${escapeHtml(item.id)}')">حذف</button>`}</article>`).join(''):'<div class="payment-history-empty">لا توجد دفعات مسجلة بعد.</div>';
   }
 
