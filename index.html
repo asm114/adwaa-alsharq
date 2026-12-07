@@ -231,6 +231,9 @@ header{background:rgba(244,242,236,.92);backdrop-filter:blur(12px);-webkit-backd
 @media(min-width:621px){.protection-stats{grid-template-columns:repeat(6,minmax(0,1fr))}}
 .booking-period-tabs{display:flex;gap:8px;flex-wrap:wrap;padding:14px 18px;border-bottom:1px solid var(--line)}.booking-period-tabs button{flex:1 1 150px;min-height:45px}
 
+/* Hide floating notes while booking or expense dialogs are open, preventing form overlap. */
+body:has(#bookingModal.open, #expenseModal.open) #sideNotesToggle,
+body:has(#bookingModal.open, #expenseModal.open) #sideNotesPanel{display:none!important}
 /* Independent general side notes */
 .side-notes-toggle{position:fixed;left:18px;bottom:calc(92px + env(safe-area-inset-bottom));z-index:65;border-radius:28px;background:#07594b;color:#fff;border:0;padding:13px 17px;box-shadow:0 6px 20px #0003;font-weight:800;cursor:pointer}
 .side-notes-panel{position:fixed;left:12px;bottom:calc(150px + env(safe-area-inset-bottom));z-index:66;width:min(390px,calc(100vw - 24px));max-height:min(72dvh,680px);overflow:auto;background:var(--card,#fff);color:var(--text,#172b26);border:1px solid #cbd8d2;border-radius:18px;box-shadow:0 12px 45px #0004;padding:16px}
