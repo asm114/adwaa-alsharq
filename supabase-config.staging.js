@@ -8,7 +8,7 @@ const PRODUCTION_PUBLISHABLE_KEY='sb_publishable_BFTIR_8VK2qQuKnl2c-jDA_cMnWz0E-
 const PRODUCTION_GITHUB_HOST='asm114.github.io';
 const PRODUCTION_GITHUB_PATH='/adwaa-alsharq';
 const PRODUCTION_VERCEL_HOST='adwaa-alsharq.vercel.app';
-const BOOKING_SAVE_VERSION='20260922-1';
+const BOOKING_SAVE_VERSION='20261207-1';
 const hostname=String(window.location?.hostname||'').toLowerCase();
 const pathname=String(window.location?.pathname||'');
 const isProductionGithubPages=hostname===PRODUCTION_GITHUB_HOST&&(
@@ -84,44 +84,53 @@ async function writeStateAndVerifyBooking(booking){
 
   const expectedPayments=paymentLedgerSignature(booking?.payments);
   db=normalizeDB(db);
-  const normalizedLocal=(db.bookings||[]).find(item=>String(item?.id||'')===String(booking.id)||String(item?.code||'')===String(booking.code));
+  const normalizedLocal=(db.bookings||[]).find(item=>String(item?.id||'')===String(booking.id));
   const normalizedPayments=paymentLedgerSignature(normalizedLocal?.payments);
   if(normalizedPayments!==expectedPayments)throw new Error('تم إيقاف الحفظ لأن التطبيع غيّر سجل الدفعات قبل الكتابة.');
-  const payload={data:db,updated_at:new Date().toISOString()};
-  const updateResult=await client
-    .from('app_state')
-    .update(payload)
-    .eq('id','main')
-    .select('id')
-    .maybeSingle();
-  if(updateResult.error)throw formatSupabaseError('فشل UPDATE في Supabase',updateResult.error);
+  const snapshot=cloneState(db);
+  return queueCoreWrite(()=>writeBookingSnapshot(client,booking,expectedPayments,snapshot));
+}
 
-  if(!updateResult.data?.id){
-    const upsertResult=await client
+async function writeBookingSnapshot(client,booking,expectedPayments,snapshot){
+  const payload={data:snapshot,updated_at:new Date().toISOString()};
+  let writeError;
+  try{
+    const updateResult=await client
       .from('app_state')
-      .upsert({id:'main',...payload})
+      .update(payload)
+      .eq('id','main')
       .select('id')
       .maybeSingle();
-    if(upsertResult.error)throw formatSupabaseError('فشل UPSERT في Supabase',upsertResult.error);
-    if(!upsertResult.data?.id)throw new Error('Supabase لم يؤكد كتابة سجل app_state.');
-  }
+    if(updateResult.error)throw formatSupabaseError('فشل UPDATE في Supabase',updateResult.error);
+
+    if(!updateResult.data?.id){
+      const upsertResult=await client
+        .from('app_state')
+        .upsert({id:'main',...payload})
+        .select('id')
+        .maybeSingle();
+      if(upsertResult.error)throw formatSupabaseError('فشل UPSERT في Supabase',upsertResult.error);
+      if(!upsertResult.data?.id)throw new Error('Supabase لم يؤكد كتابة سجل app_state.');
+    }
+  }catch(error){writeError=error}
 
   const verifyResult=await client
     .from('app_state')
     .select('data,updated_at')
     .eq('id','main')
     .maybeSingle();
-  if(verifyResult.error)throw formatSupabaseError('فشل التحقق بعد الكتابة',verifyResult.error);
+  if(verifyResult.error)throw writeError||formatSupabaseError('فشل التحقق بعد الكتابة',verifyResult.error);
   const remoteRows=Array.isArray(verifyResult.data?.data?.bookings)?verifyResult.data.data.bookings:[];
-  const remote=remoteRows.find(item=>String(item?.id||'')===String(booking.id)||String(item?.code||'')===String(booking.code));
-  if(!remote)throw new Error(`تمت الكتابة لكن الحجز ${booking.code||booking.id} غير موجود في القراءة اللاحقة من Supabase.`);
+  const remote=remoteRows.find(item=>String(item?.id||'')===String(booking.id));
+  if(!remote)throw writeError||new Error(`تمت الكتابة لكن الحجز ${booking.code||booking.id} غير موجود في القراءة اللاحقة من Supabase.`);
 
-  const fields=['code','date','type','status','recordType','updatedAt'];
+  const fields=['code','name','phone','date','type','stayDays','status','recordType','notes','updatedAt'];
   for(const field of fields){
     if(String(remote?.[field]??'')!==String(booking?.[field]??''))throw new Error(`الحقل ${field} لم يتطابق بعد الحفظ.`);
   }
   if(Math.abs(Number(remote.total||0)-Number(booking.total||0))>0.009)throw new Error('إجمالي الحجز لم يتطابق بعد الحفظ.');
   if(Math.abs(Number(remote.paid||0)-Number(booking.paid||0))>0.009)throw new Error('المدفوع لم يتطابق بعد الحفظ.');
+  if(Number(remote.customerCreditApplied||0)!==Number(booking.customerCreditApplied||0))throw new Error('رصيد العميل المستخدم لم يتطابق بعد الحفظ.');
   const remotePayments=paymentLedgerSignature(remote?.payments);
   if(remotePayments!==expectedPayments)throw new Error('سجل الدفعات في Supabase لا يطابق السجل المحفوظ محليًا.');
   return remote;
@@ -136,15 +145,13 @@ async function saveBookingAuthoritatively(event){
   const originalState=cloneState(db);
   const originalFormId=String(bookingField('bId')?.value||'');
   const code=String(bookingField('bCode')?.value||'').trim();
+  let stagedBooking=null;
   showBookingSaveStatus('saving','جاري حفظ الحجز مباشرة في Supabase…','لن تُغلق الشاشة حتى يتم تأكيد القراءة من قاعدة البيانات.');
 
   try{
-    let id=String(bookingField('bId')?.value||'').trim();
-    let oldBooking=id?db.bookings.find(x=>String(x.id)===id):null;
-    if(!oldBooking&&!id&&code){
-      const localByCode=db.bookings.find(x=>String(x.code||'')===code);
-      if(localByCode){oldBooking=localByCode;id=String(localByCode.id||'')}
-    }
+    const id=String(bookingField('bId')?.value||'').trim();
+    const oldBooking=id?db.bookings.find(x=>String(x.id)===id):null;
+    if(id&&!oldBooking)throw new Error('تعذر العثور على الحجز المفتوح. حدّث البيانات ثم أعد فتحه.');
     const previousStatus=oldBooking?.status||'';
     const selectedRecordType=bookingField('bRecordType')?.value||oldBooking?.recordType||'customer';
     const requestedCredit=selectedRecordType==='family'?0:Math.max(0,Number(bookingField('customerCreditUse')?.value||0));
@@ -179,7 +186,8 @@ async function saveBookingAuthoritatively(event){
       }
       return normalizeBookingCommission(obj,db.settings);
     };
-    obj=window.BookingFinancialCore?.withFormSaveScope(prepareBookingForSave)??prepareBookingForSave();
+    // The payment draft already supplies the ledger. Legacy wrappers run only on the older form path.
+    obj=prepareBookingForSave();
 
     if(oldBooking?.commissionSnapshot?.status==='received'&&obj.status==='ملغي'){
       alert('تنبيه: عمولة هذا الحجز مستلمة بالفعل. بقي سجلها محفوظًا ويجب على المدير مراجعته يدويًا.');
@@ -213,6 +221,11 @@ async function saveBookingAuthoritatively(event){
 
     invalidateCaches();
     ensureCleaningTaskForBooking(obj,previousStatus);
+    stagedBooking=obj;
+    const idInput=bookingField('bId');
+    if(idInput)idInput.value=obj.id;
+    window.BookingPaymentHistory?.bindSavedBooking?.(originalFormId,code,obj.id);
+    try{localStorage.setItem('adwaaDB',JSON.stringify(db))}catch(storageErr){console.warn('تعذر حفظ النسخة المحلية',storageErr)}
     const remote=await writeStateAndVerifyBooking(obj);
 
     try{localStorage.setItem('adwaaDB',JSON.stringify(db))}catch(storageErr){console.warn('تعذر حفظ النسخة المحلية',storageErr)}
@@ -223,7 +236,7 @@ async function saveBookingAuthoritatively(event){
     await markRemoteStateConfirmed(db);
     scheduleRenderAll();
     setSyncStatus('تم حفظ الإدارة، جارٍ مزامنة توفر البوابة…','');
-    const idInput=bookingField('bId');if(idInput)idInput.value=String(remote.id||obj.id);
+    if(idInput)idInput.value=String(remote.id||obj.id);
     window.__adwaaLastBookingSaveConfirmed={ok:true,id:obj.id,code:obj.code,mode:'authoritative-submit',version:BOOKING_SAVE_VERSION,at:new Date().toISOString()};
     // The authoritative submit bypasses window.saveBooking. Invoke the existing
     // synchronizer only AFTER the administrative write/read has been confirmed.
@@ -245,15 +258,15 @@ async function saveBookingAuthoritatively(event){
     closeModal('bookingModal');
     return true;
   }catch(error){
-    db=normalizeDB(originalState);
+    if(!stagedBooking)db=normalizeDB(originalState);
     invalidateCaches();
     try{localStorage.setItem('adwaaDB',JSON.stringify(db))}catch(_){}
     scheduleRenderAll();
-    const idInput=bookingField('bId');if(idInput)idInput.value=originalFormId;
+    const idInput=bookingField('bId');if(idInput)idInput.value=stagedBooking?.id||originalFormId;
     remoteReady=false;
     lastSyncError=String(error?.message||error||'تعذر حفظ الحجز');
     setSyncStatus('فشل حفظ الحجز في Supabase','error');
-    window.__adwaaLastBookingSaveConfirmed={ok:false,code,error:lastSyncError,mode:'authoritative-submit',version:BOOKING_SAVE_VERSION,at:new Date().toISOString()};
+    window.__adwaaLastBookingSaveConfirmed={ok:false,id:stagedBooking?.id||originalFormId,code,error:lastSyncError,mode:'authoritative-submit',version:BOOKING_SAVE_VERSION,at:new Date().toISOString()};
     showBookingSaveStatus('error','فشل الحفظ المباشر في Supabase',lastSyncError);
     console.error('Authoritative booking save failed:',error);
     document.getElementById('bookingModal')?.classList.add('open');

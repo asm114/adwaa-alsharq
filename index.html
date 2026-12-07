@@ -1241,7 +1241,7 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
 <div class="meta" style="margin-bottom:12px">اختر الحالة الحالية، وستظهر مباشرة على جميع الأجهزة.</div>
 <div id="resortStatusOptions" class="status-options"></div>
 </div></div>
-<script src="supabase-config.staging.js?v=20261114-payment-1"></script>
+<script src="supabase-config.staging.js?v=20261207-1"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="booking-financial-core.js?v=20260922-1"></script>
@@ -1531,7 +1531,13 @@ function normalizeDB(value){
   };
 }
 
-async function dataStateHash(value){return sha256Text(JSON.stringify(normalizeDB(value)))}
+async function dataStateHash(value){
+  const canonical=JSON.stringify(normalizeDB(value),(_key,item)=>{
+    if(!item||typeof item!=='object'||Array.isArray(item))return item;
+    return Object.fromEntries(Object.keys(item).sort().map(key=>[key,item[key]]));
+  });
+  return sha256Text(canonical);
+}
 async function markRemoteStateConfirmed(value){
   lastConfirmedRemoteHash=await dataStateHash(value);
   void renderDataProtectionSyncStatus();
@@ -1587,6 +1593,13 @@ async function loadRemoteData(){
   }
 }
 
+let coreWriteQueue=Promise.resolve();
+function queueCoreWrite(write){
+  const task=coreWriteQueue.then(write);
+  coreWriteQueue=task.catch(()=>{});
+  return task;
+}
+
 async function persist(){
   if(!currentUser){window.__adwaaLastPersistResult={ok:false,reason:'session'};alert('انتهت جلسة الدخول. سجّل الدخول من جديد.');showLogin();return false}
   db=normalizeDB(db);
@@ -1594,28 +1607,30 @@ async function persist(){
   try{localStorage.setItem('adwaaDB',JSON.stringify(db))}catch(storageErr){console.warn('تعذر حفظ النسخة المحلية',storageErr)}
   scheduleRenderAll();
   const submitted=typeof structuredClone==='function'?structuredClone(db):JSON.parse(JSON.stringify(db));
-  const submittedHash=await dataStateHash(submitted);
-  try{
-    const next=submitted;
-    const {error}=await supabaseClient.from('app_state').upsert({id:STATE_ROW_ID,data:next,updated_at:new Date().toISOString()});
-    if(error)throw error;
-    return await confirmPersistedSnapshot(submittedHash);
-  }catch(err){
+  return queueCoreWrite(async()=>{
+    const submittedHash=await dataStateHash(submitted);
     try{
-      const {data,error:readError}=await supabaseClient.from('app_state').select('data').eq('id',STATE_ROW_ID).maybeSingle();
-      if(!readError&&data?.data&&await dataStateHash(data.data)===submittedHash){
-        console.warn('تم تأكيد الحفظ بقراءة لاحقة بعد تعذر تأكيد استجابة الكتابة.');
-        return await confirmPersistedSnapshot(submittedHash);
-      }
-    }catch(readbackError){console.warn('تعذرت قراءة تأكيد الحفظ بعد خطأ الكتابة',readbackError)}
-    console.error(err);
-    window.__adwaaLastPersistResult={ok:false,error:String(err?.message||err||'تعذر حفظ البيانات في قاعدة البيانات')};
-    remoteReady=false;lastSyncError=window.__adwaaLastPersistResult.error;
-    void renderDataProtectionSyncStatus();
-    setSyncStatus('تعذر تأكيد رفع آخر تعديل؛ بقي محفوظًا مؤقتًا على هذا الجهاز','error');
-    alert('تعذر تأكيد مزامنة آخر تعديل. لا تعِد إدخال العميل الآن؛ أعد المحاولة بعد التحقق من الاتصال.');
-    return false;
-  }
+      const next=submitted;
+      const {error}=await supabaseClient.from('app_state').upsert({id:STATE_ROW_ID,data:next,updated_at:new Date().toISOString()});
+      if(error)throw error;
+      return await confirmPersistedSnapshot(submittedHash);
+    }catch(err){
+      try{
+        const {data,error:readError}=await supabaseClient.from('app_state').select('data').eq('id',STATE_ROW_ID).maybeSingle();
+        if(!readError&&data?.data&&await dataStateHash(data.data)===submittedHash){
+          console.warn('تم تأكيد الحفظ بقراءة لاحقة بعد تعذر تأكيد استجابة الكتابة.');
+          return await confirmPersistedSnapshot(submittedHash);
+        }
+      }catch(readbackError){console.warn('تعذرت قراءة تأكيد الحفظ بعد خطأ الكتابة',readbackError)}
+      console.error(err);
+      window.__adwaaLastPersistResult={ok:false,error:String(err?.message||err||'تعذر حفظ البيانات في قاعدة البيانات')};
+      remoteReady=false;lastSyncError=window.__adwaaLastPersistResult.error;
+      void renderDataProtectionSyncStatus();
+      setSyncStatus('تعذر تأكيد رفع آخر تعديل؛ بقي محفوظًا مؤقتًا على هذا الجهاز','error');
+      alert('تعذر تأكيد مزامنة آخر تعديل. لا تعِد إدخال العميل الآن؛ أعد المحاولة بعد التحقق من الاتصال.');
+      return false;
+    }
+  });
 }
 async function confirmPersistedSnapshot(hash){
   window.__adwaaLastPersistResult={ok:true,confirmedAt:new Date().toISOString()};
@@ -1890,7 +1905,13 @@ function hasReachedBookingExitTime(booking,now=new Date()){
 }
 function openContractSendCenter(id){
   openBooking(id);
-  setTimeout(()=>{document.getElementById('v92SendCenter')?.scrollIntoView({block:'start',behavior:'smooth'});document.querySelector('[data-v92-action="contract-create"]')?.focus({preventScroll:true});},80);
+  setTimeout(()=>{
+    const modal=document.getElementById('bookingModal');
+    if(!modal?.classList.contains('open')||document.getElementById('bId')?.value!==String(id))return;
+    modal.querySelector('#nativeBookingSteps [data-native-step="3"]')?.click();
+    document.getElementById('v92SendCenter')?.scrollIntoView({block:'start',behavior:'smooth'});
+    modal.querySelector('[data-v92-action="contract-create"]')?.focus({preventScroll:true});
+  },80);
 }
 function renderAlerts(){
   const root=document.getElementById('alertsList');if(!root)return;
@@ -2058,16 +2079,25 @@ function bookingPeriodFor(b){
 }
 function setBookingPeriod(period){
   if(!['upcoming','finished','other','all'].includes(period))return;
-  bookingPeriod=period;renderBookings();
+  bookingPeriod=period;
+  // A status filter from a previous tab must not hide the newly selected period.
+  const statusSelect=document.getElementById('statusFilter');
+  if(statusSelect)statusSelect.value='';
+  renderBookings();
 }
 function renderBookings(){
-  const q=(search?.value||'').trim().toLowerCase(),s=statusFilter?.value||'';
+  // Resolve elements explicitly: named window properties are unreliable on Safari/iPadOS.
+  const searchInput=document.getElementById('search');
+  const statusSelect=document.getElementById('statusFilter');
+  const list=document.getElementById('bookingList');
+  if(!list)return;
+  const q=(searchInput?.value||'').trim().toLowerCase(),s=statusSelect?.value||'';
   const counts={upcoming:0,finished:0,other:0};
   (db.bookings||[]).forEach(b=>{counts[bookingPeriodFor(b)]++});
   [['upcoming','upcomingBookingCount'],['finished','finishedBookingCount'],['other','otherBookingCount']].forEach(([period,id])=>{const el=document.getElementById(id);if(el)el.textContent='('+counts[period]+')'});
   document.querySelectorAll('[data-booking-period]').forEach(btn=>{const active=btn.dataset.bookingPeriod===bookingPeriod;btn.classList.toggle('primary',active);btn.classList.toggle('secondary',!active);btn.setAttribute('aria-pressed',String(active))});
   const arr=[...(db.bookings||[])].filter(b=>(bookingPeriod==='all'||bookingPeriodFor(b)===bookingPeriod)&&(!q||String(b.name||'').toLowerCase().includes(q)||String(b.phone||'').includes(q)||String(b.code||'').toLowerCase().includes(q))&&(!s||b.status===s)).sort((a,b)=>bookingPeriod==='upcoming'?String(a.date||'').localeCompare(String(b.date||'')):String(b.date||'').localeCompare(String(a.date||'')));
-  bookingList.innerHTML=arr.map(itemHTML).join('')||'<div class="empty">لا توجد حجوزات في هذا القسم</div>';
+  list.innerHTML=arr.map(itemHTML).join('')||'<div class="empty">لا توجد حجوزات في هذا القسم</div>';
 }
 
 function addDaysISO(dateStr,days){
@@ -2784,7 +2814,7 @@ async function saveExpense(e){
   if(i>=0){db.expenses[i]={...db.expenses[i],...item};addAudit('تعديل','مصروف',`${item.ref} — ${item.title}`,before,db.expenses[i])}else{const created={...item,createdAt:new Date().toISOString()};db.expenses.push(created);addAudit('إضافة','مصروف',`${item.ref} — ${item.title}`,null,created)}
   eId.value=item.id;
   const saved=await persist();
-  if(saved===false)throw new Error('لم يتم تأكيد حفظ المصروف.');
+  if(saved!==true)throw new Error('لم يتم تأكيد حفظ المصروف.');
   closeModal('expenseModal');
 }
 function financeDateMatch(date,period){
@@ -3786,8 +3816,8 @@ function renderSendStatus(){
   const summary=document.getElementById('sendStatus');if(summary)summary.innerHTML=saved?'':'<span class="send-chip">احفظ الحجز أولًا</span>';
   renderV92Activity(booking);
 }
-async function v92RecordOperation(type,action){
-  const booking=v92EnsureState(v92Booking());
+async function v92RecordOperation(type,action,bookingId=v92Booking()?.id){
+  const booking=v92EnsureState((db.bookings||[]).find(item=>item.id===bookingId));
   if(!booking){alert('احفظ الحجز أولًا قبل تسجيل العملية.');return false;}
   const now=new Date().toISOString();
   if(action==='created')booking.manualOperations[type].createdAt=now;
@@ -3796,10 +3826,11 @@ async function v92RecordOperation(type,action){
   booking.communicationActivity.unshift({id:crypto.randomUUID(),event,label:V92_ACTIVITY_LABELS[event]||event,at:now,user:typeof currentUserLabel==='function'?currentUserLabel():(currentUser?.email||'المدير')});
   booking.communicationActivity=booking.communicationActivity.slice(0,100);booking.updatedAt=now;
   if(typeof addAudit==='function')try{addAudit('تنفيذ','مركز الإرسال',V92_ACTIVITY_LABELS[event]||event,null,{bookingId:booking.id,event,at:now});}catch(_){ }
-  await persist();renderSendStatus();return true;
+  const saved=await persist();renderSendStatus();return saved===true;
 }
 async function printBookingDocument(type){
-  const booking=v92Booking();const form=typeof getBookingFromForm==='function'?getBookingFromForm():null;
+  const booking=v92Booking();
+  const form=type==='contract'?booking:getBookingFromForm();
   if(!booking){alert('احفظ الحجز أولًا حتى يُسجل إنشاء المستند في سجل النشاط.');return;}
   if(!form?.name||!form?.date){alert('أدخل اسم العميل وتاريخ الحجز أولًا.');return;}
   if(!['contract','invoice'].includes(type))return;
@@ -4029,7 +4060,7 @@ document.addEventListener('DOMContentLoaded',()=>{renderHelpIcons();applyHelpVis
 <script src="accounting-notes.js?v=20261028-1"></script>
 <script src="customer-special-request-reminders.js?v=20260829-3"></script>
 <script src="portal-admin.js"></script>
-<script src="portal-final-admin.js"></script>
+<script src="portal-final-admin.js?v=20261207-1"></script>
 <script src="admin-workspace.js?v=20261028-1"></script>
 <script src="commission-visibility-policy.js?v=20260928-1"></script>
 <footer aria-label="روابط الموقع" style="clear:both;text-align:center;padding:24px 16px"><a href="privacy/">سياسة الخصوصية</a></footer>

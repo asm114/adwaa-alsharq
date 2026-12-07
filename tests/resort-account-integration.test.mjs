@@ -30,7 +30,7 @@ test('customer credit and payment history agree on paid = cash + applied credit'
   assert.match(html,/cashPaid=Math\.max\(0,enteredPaid-requestedCredit\)/);
   assert.doesNotMatch(html,/enteredPaid-priorApplied/);
   assert.match(payments,/booking\.paid=paymentSum\(payments\)\+safeNumber\(booking\.customerCreditApplied\)/);
-  assert.match(payments,/cashPaid=paymentSum\(paymentDraft\),credit=safeNumber\(document\.getElementById\('customerCreditUse'\)\?\.value\),paid=cashPaid\+credit/);
+  assert.match(payments,/cashPaid=paymentSum\(paymentDraft\),credit=creditApplied\(\),paid=cashPaid\+credit/);
 });
 
 test('resort account UI shows available balance and cash outflow and supports calibration',async()=>{

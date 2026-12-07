@@ -32,6 +32,10 @@
   }
 
   function depositRow(){return paymentDraft.find(item=>item.type==='deposit')||null}
+  function creditApplied(){
+    if(document.getElementById('bRecordType')?.value==='family'||document.getElementById('bStatus')?.value==='ملغي')return 0;
+    return safeNumber(document.getElementById('customerCreditUse')?.value);
+  }
   function nonDepositPaid(){return paymentSum(paymentDraft.filter(item=>item.type!=='deposit'))}
   function setDepositHint(message='',warn=false){const el=document.getElementById('bookingDepositHint');if(!el)return;el.textContent=message||'يُحفظ العربون كأول دفعة ويُضاف تلقائيًا إلى إجمالي المدفوع.';el.classList.toggle('warn',!!warn)}
 
@@ -39,12 +43,10 @@
     const input=document.getElementById('bookingDepositAmount');
     if(!input)return;
     const total=safeNumber(document.getElementById('bTotal')?.value),otherPaid=nonDepositPaid();
-    let amount=safeNumber(input.value);
-    const maxDeposit=total>0?Math.max(0,total-otherPaid):Infinity;
-    if(Number.isFinite(maxDeposit)&&amount>maxDeposit){
-      amount=maxDeposit;input.value=amount?String(amount):'';
-      setDepositHint(`تم ضبط العربون حتى لا يتجاوز مجموع الدفعات إجمالي الحجز (${money(total)}).`,true);
-    }else setDepositHint();
+    const amount=safeNumber(input.value);
+    const maxDeposit=total>0?Math.max(0,total-otherPaid-creditApplied()):Infinity;
+    if(amount>maxDeposit+0.009)setDepositHint('العربون والدفعات والرصيد المستخدم تتجاوز إجمالي الحجز. راجع المبالغ قبل الحفظ.',true);
+    else setDepositHint();
     const method=document.getElementById('bookingDepositMethod')?.value||'transfer';
     const index=paymentDraft.findIndex(item=>item.type==='deposit');
     if(amount>0){
@@ -88,19 +90,20 @@
     document.getElementById('paymentDate').value=todayIso();
     document.getElementById('paymentCloseButton').addEventListener('click',()=>{paymentPanelOpen=false;renderPayments()});
     document.getElementById('paymentSaveButton').addEventListener('click',addPaymentFromForm);
-    document.getElementById('paymentFillRemainingButton').addEventListener('click',()=>{syncDepositFromControls();const remaining=Math.max(0,safeNumber(document.getElementById('bTotal')?.value)-paymentSum(paymentDraft));document.getElementById('paymentAmount').value=remaining||'';document.getElementById('paymentType').value='final'});
+    document.getElementById('paymentFillRemainingButton').addEventListener('click',()=>{syncDepositFromControls();const remaining=Math.max(0,safeNumber(document.getElementById('bTotal')?.value)-paymentSum(paymentDraft)-creditApplied());document.getElementById('paymentAmount').value=remaining||'';document.getElementById('paymentType').value='final'});
     document.getElementById('bookingDepositAmount')?.addEventListener('input',()=>syncDepositFromControls());
     document.getElementById('bookingDepositAmount')?.addEventListener('change',()=>syncDepositFromControls({render:true}));
     document.getElementById('bookingDepositMethod')?.addEventListener('change',()=>syncDepositFromControls({render:true}));
     document.getElementById('bTotal')?.addEventListener('input',()=>{syncDepositFromControls();renderPayments()});
     document.getElementById('bRecordType')?.addEventListener('change',renderPayments);
+    document.getElementById('bStatus')?.addEventListener('change',renderPayments);
     return true;
   }
 
   function addPaymentFromForm(){
     syncDepositFromControls();
     const amount=safeNumber(document.getElementById('paymentAmount')?.value),total=safeNumber(document.getElementById('bTotal')?.value);if(!(amount>0)){alert('أدخل مبلغ الدفعة.');return}
-    const nextPaid=paymentSum(paymentDraft)+amount;if(total>0&&nextPaid>total){alert(`مجموع الدفعات سيتجاوز إجمالي الحجز بمبلغ ${money(nextPaid-total)}. راجع المبلغ.`);return}
+    const nextPaid=paymentSum(paymentDraft)+creditApplied()+amount;if(total>0&&nextPaid>total){alert(`مجموع الدفعات سيتجاوز إجمالي الحجز بمبلغ ${money(nextPaid-total)}. راجع المبلغ.`);return}
     paymentDraft.push({id:paymentId(),amount,type:document.getElementById('paymentType')?.value||'partial',method:document.getElementById('paymentMethod')?.value||'transfer',date:document.getElementById('paymentDate')?.value||todayIso(),note:String(document.getElementById('paymentNote')?.value||'').trim(),createdAt:new Date().toISOString(),order:paymentDraft.length});
     document.getElementById('paymentAmount').value='';document.getElementById('paymentNote').value='';document.getElementById('paymentType').value='partial';renderPayments();
   }
@@ -109,7 +112,7 @@
   window.deleteBookingPayment=deletePayment;
 
   function updatePaymentSummary(){
-    const total=safeNumber(document.getElementById('bTotal')?.value),cashPaid=paymentSum(paymentDraft),credit=safeNumber(document.getElementById('customerCreditUse')?.value),paid=cashPaid+credit,remaining=Math.max(0,total-paid),over=Math.max(0,paid-total);
+    const total=safeNumber(document.getElementById('bTotal')?.value),cashPaid=paymentSum(paymentDraft),credit=creditApplied(),paid=cashPaid+credit,remaining=Math.max(0,total-paid),over=Math.max(0,paid-total);
     const paidInput=document.getElementById('bPaid');if(paidInput)paidInput.value=String(paid);
     const totalEl=document.getElementById('paymentTotalSummary'),paidEl=document.getElementById('paymentPaidSummary'),remainingEl=document.getElementById('paymentRemainingSummary');if(totalEl)totalEl.textContent=money(total);if(paidEl)paidEl.textContent=money(paid);if(remainingEl){remainingEl.textContent=over?`زيادة ${money(over)}`:remaining===0&&total>0?'مكتمل السداد':money(remaining);remainingEl.classList.toggle('payment-overpaid',over>0)}
   }
@@ -143,6 +146,13 @@
     const sameDraft=(formId&&paymentDraftBookingId===formId)||(!formId&&paymentDraftBookingId===''&&paymentDraftBookingCode===formCode);
     if(!paymentDraftReady||!sameDraft)throw new Error('لم يكتمل تحميل سجل دفعات هذا الحجز. أعد فتح الحجز ثم حاول الحفظ.');
     const payments=normalizedDraftPayments();
+    const total=safeNumber(booking.total),cash=paymentSum(payments),credit=safeNumber(booking.customerCreditApplied);
+    const previous=formId?(bookingState()?.bookings||[]).find(item=>String(item.id)===formId):null;
+    const previousPaid=window.BookingFinancialCore?.settledAmount(previous)??safeNumber(previous?.paid);
+    const previousOverpayment=Math.max(0,previousPaid-safeNumber(previous?.total));
+    if(total>0&&cash+credit-total>previousOverpayment+0.009){
+      throw new Error('مجموع الدفعات والرصيد المستخدم يتجاوز إجمالي الحجز. راجع المبالغ قبل الحفظ.');
+    }
     if(window.BookingFinancialCore?.applyPaymentLedger)return window.BookingFinancialCore.applyPaymentLedger(booking,payments);
     booking.payments=payments;booking.paid=paymentSum(payments)+safeNumber(booking.customerCreditApplied);return booking;
   }
@@ -173,6 +183,9 @@
 
   function bindCreditRefresh(){const credit=document.getElementById('customerCreditUse');if(credit&&credit.dataset.paymentHistoryBound!=='1'){credit.dataset.paymentHistoryBound='1';credit.addEventListener('input',renderPayments);credit.addEventListener('change',renderPayments)}}
   function initialize(){if(injectUi())renderPayments();bindCreditRefresh();installWrappers();if(document.getElementById('bookingModal')?.classList.contains('open'))loadBookingPayments();setTimeout(()=>{if(injectUi())renderPayments();bindCreditRefresh();installWrappers()},500)}
-  window.BookingPaymentHistory={prepareBookingForSave,loadBookingPayments};
+  function bindSavedBooking(previousId,code,id){
+    if(paymentDraftBookingId===previousId&&paymentDraftBookingCode===code)paymentDraftBookingId=id;
+  }
+  window.BookingPaymentHistory={prepareBookingForSave,loadBookingPayments,bindSavedBooking};
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initialize);else initialize();
 })();

@@ -26,7 +26,7 @@ test('direct save surfaces real Supabase update errors',async()=>{
 
 test('production config owns booking submit and verifies Supabase before closing',async()=>{
   const config=await read('supabase-config.staging.js');
-  assert.match(config,/BOOKING_SAVE_VERSION='20260922-1'/);
+  assert.match(config,/BOOKING_SAVE_VERSION='20261207-1'/);
   assert.match(config,/document\.addEventListener\('submit'/);
   assert.match(config,/event\.target\?\.id!=='bookingForm'/);
   assert.match(config,/event\.stopImmediatePropagation\(\)/);
@@ -57,7 +57,7 @@ test('direct booking save verifies JSONB payment values independently of object 
     }
   };
   const window={supabaseClient:{from(){return query}}};
-  const context=vm.createContext({window,URL,db:{bookings:[booking]},normalizeDB:state=>state});
+  const context=vm.createContext({window,URL,db:{bookings:[booking]},queueCoreWrite:write=>write(),normalizeDB:state=>state});
   vm.runInContext(await read('booking-financial-core.js'),context);
   const config=await read('supabase-config.staging.js');
   vm.runInContext(config.replace(/\}\)\(\);\s*$/,'window.verifyBooking=writeStateAndVerifyBooking;})();'),context);

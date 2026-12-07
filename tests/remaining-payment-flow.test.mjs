@@ -42,7 +42,7 @@ test('التنبيه لا يبقى بعد السداد أو الإلغاء أو 
 
 test('اللودر يحمل مسار باقي المبلغ بعد سجل الدفعات',async()=>{
   const loader=await read('portal-final-admin.js');
-  const payments=loader.indexOf('booking-payment-history.js?v=20260921-2');
+  const payments=loader.indexOf('booking-payment-history.js?v=20261207-1');
   const remaining=loader.indexOf('remaining-payment-flow.js?v=20260922-1');
   assert.ok(payments>=0);
   assert.ok(remaining>payments);

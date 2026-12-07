@@ -52,6 +52,15 @@ def main():
   browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_EXECUTABLE','/usr/lib/chromium/chromium'),headless=True,args=['--no-sandbox','--disable-crashpad-for-testing','--single-process','--no-zygote','--disable-dev-shm-usage','--disable-background-networking'])
   context=browser.new_context(service_workers='block',viewport={'width':1280,'height':900})
   context.expose_binding('__qaQuery',db.run)
+  # Keep the fixture calendar in its booking month regardless of the runner date.
+  context.add_init_script("""{
+    const RealDate=Date, offset=RealDate.parse('2026-10-15T12:00:00Z')-RealDate.now();
+    window.Date=class extends RealDate {
+      constructor(...args){super(...(args.length?args:[RealDate.now()+offset]));}
+      static now(){return RealDate.now()+offset;}
+    };
+  }""")
+
   # Start the synthetic administration cache with the same synthetic core state.
   # No cached or remote production data is read by this test.
   context.add_init_script("if(location.hostname==='admin.test')localStorage.setItem('adwaaDB',"+json.dumps(json.dumps(db.core))+");")
@@ -166,6 +175,56 @@ def main():
   db.fail_portal_read=False
   existing=next(row for row in db.core['bookings'] if row['id']=='existing-customer')
   check(existing['total']==1000 and existing['paid']==0 and existing.get('payments',[])==[] and not db.core.get('expenses'),'existing synthetic reservation financial values remain unchanged')
+  admin.evaluate("switchView('bookings')")
+  admin.locator('[data-booking-period="all"]').click()
+  admin.locator('#statusFilter').select_option('ملغي')
+  admin.locator('[data-booking-period="upcoming"]').click()
+  check(admin.locator('#statusFilter').input_value()=='' and 'Synthetic existing customer' in admin.locator('#bookingList').inner_text(),'changing period clears stale status and restores upcoming bookings')
+  # Customer booking, contract preview and ordinary expense through the actual forms.
+  db.core['customerCredits']=[{'id':'synthetic-credit','type':'credit','customerKey':'0500000000','amount':200,'sourceBookingId':'synthetic-source'}]
+  admin.evaluate('loadRemoteData()')
+  admin.evaluate("openBooking(null,'2026-10-31')")
+  admin.locator('#bName').fill('Synthetic contract customer')
+  admin.locator('#bPhone').fill('0500000000')
+  admin.locator('#nativeBookingSteps [data-native-step="1"]').click()
+  admin.locator('#bTotal').fill('1000')
+  admin.locator('#bookingDepositAmount').fill('300')
+  admin.locator('#customerCreditUse').fill('150')
+  admin.locator('#bookingPaymentAddToggle').click()
+  admin.locator('#paymentFillRemainingButton').click()
+  check(admin.locator('#paymentAmount').input_value()=='550','remaining payment subtracts cash deposit and applied credit')
+  submit=admin.locator('button[type="submit"][form="bookingForm"]')
+  admin.locator('#bookingDepositAmount').fill('900')
+  admin.evaluate('window.__adwaaLastBookingSaveConfirmed=null')
+  submit.click()
+  admin.wait_for_function("window.__adwaaLastBookingSaveConfirmed?.ok===false && !window.__adwaaAuthoritativeBookingSaveBusy")
+  check(admin.locator('#bookingDepositAmount').input_value()=='900' and not any(row['name']=='Synthetic contract customer' for row in db.core['bookings']),'excess deposit and credit are rejected without silently reducing the amount or writing a booking')
+  admin.locator('#bookingDepositAmount').fill('300')
+  admin.evaluate('window.__adwaaLastBookingSaveConfirmed=null')
+  submit.click()
+  admin.wait_for_function("!window.__adwaaAuthoritativeBookingSaveBusy && window.__adwaaLastBookingSaveConfirmed?.portalSynced===true")
+  customer=next(row for row in db.core['bookings'] if row['name']=='Synthetic contract customer')
+  check(customer['paid']==450 and customer['customerCreditApplied']==150 and customer['payments'][0]['amount']==300,'saved deposit and credit are represented exactly once')
+  check(len([row for row in db.core['customerCredits'] if row['type']=='debit' and row['targetBookingId']==customer['id'] and row['amount']==150])==1,'applied credit debits the ledger once')
+  admin.evaluate('id=>openContractSendCenter(id)',customer['id'])
+  with admin.expect_popup() as popup:
+   admin.locator('[data-v92-action="contract-create"]').click()
+  popup.value.locator('body').wait_for()
+  check('Synthetic contract customer' in popup.value.locator('body').inner_text(),'contract preview opens with the saved customer')
+  popup.value.close()
+  admin.wait_for_function("window.__adwaaLastPersistResult?.ok===true")
+  admin.evaluate("closeModal('bookingModal');openExpense()")
+  admin.locator('#eTitle').fill('Synthetic ordinary expense')
+  admin.locator('#eAmount').fill('75')
+  db.fail_core=True
+  admin.locator('#expenseModal button[type="submit"]').click()
+  admin.locator('#expenseModal .workspace-form-status.error').wait_for()
+  expense_id=admin.locator('#eId').input_value()
+  db.fail_core=False
+  admin.locator('#expenseModal button[type="submit"]').click()
+  admin.locator('#expenseModal').wait_for(state='hidden')
+  check(len(db.core['expenses'])==1 and db.core['expenses'][0]['id']==expense_id and db.core['expenses'][0]['amount']==75,'finance retry saves one expense with the same ID')
+  check(any(row['id']==customer['id'] and row['paid']==450 for row in db.core['bookings']),'finance write preserves confirmed booking and payments')
   check(not external,'no application request escaped the four isolated test origins')
   check(not errors,'no unhandled browser page errors: '+str(errors))
   paths=['supabase-config.staging.js','portal-booking-sync-stable.js','portal-final-admin.js','resort/index.html','resort/portal.js','resort/portal-pricing-days.js','customer-portal/portal.js']
