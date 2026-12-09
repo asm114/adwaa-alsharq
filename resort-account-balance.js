@@ -67,7 +67,7 @@ function installStyles(){
 function ensureFinanceCards(){
   const summary=document.querySelector('#expenses .finance-summary');if(!summary)return;
   if(!document.getElementById('finAvailableBalance')){
-    const card=document.createElement('div');card.className='finance-card';card.innerHTML='<small>الرصيد المتاح في حساب المنتجع</small><div class="amount resort-account-money" id="finAvailableBalance">0 ر.س</div>';
+    const card=document.createElement('div');card.className='finance-card';card.innerHTML='<small>إجمالي الرصيد التشغيلي</small><div class="amount resort-account-money" id="finAvailableBalance">0 ر.س</div>';
     const cash=document.getElementById('finCashCollected')?.closest('.finance-card');cash?.after(card)||summary.prepend(card);
   }
   if(!document.getElementById('finCashOutflow')){
@@ -83,12 +83,12 @@ function ensureSection(){
   const section=document.createElement('div');section.className='section';section.id='resortAccountSection';
   section.innerHTML=`
     <div class="section-head">
-      <div><h3>🏦 حساب المنتجع</h3><div class="meta">الرصيد الفعلي يتغير تلقائيًا مع التحصيل والمصروفات والاستردادات والعمولات والسلف.</div></div>
+      <div><h3>🏦 حساب المنتجع</h3><div class="meta">ملخص تشغيلي للحركات مجتمعة. رصيد كل حساب ومطابقته في قسم المطابقة المالية.</div></div>
       <button class="primary" type="button" onclick="openResortManualMovement()">+ حركة يدوية</button>
     </div>
     <div class="resort-account-hero">
-      <div><small>الرصيد المتاح الآن</small><div id="resortAccountBalance" class="resort-account-balance resort-account-money">0 ر.س</div><div id="resortAccountCalibrationText" style="margin-top:6px;color:#d7ebe4;font-size:12px"></div></div>
-      <div class="actions"><button class="secondary" type="button" onclick="openResortBalanceCalibration()">ضبط الرصيد الحالي</button></div>
+      <div><small>الرصيد التشغيلي المجمّع</small><div id="resortAccountBalance" class="resort-account-balance resort-account-money">0 ر.س</div><div id="resortAccountCalibrationText" style="margin-top:6px;color:#d7ebe4;font-size:12px"></div></div>
+      <div class="actions"><button class="secondary" type="button" onclick="openResortBalanceCalibration()">ضبط الإجمالي التشغيلي</button></div>
     </div>
     <div class="resort-account-stats">
       <div class="resort-account-stat"><span>الداخل منذ آخر ضبط</span><b id="resortAccountInflow" class="resort-account-in resort-account-money">0 ر.س</b></div>

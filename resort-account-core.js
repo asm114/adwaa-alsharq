@@ -50,10 +50,10 @@ function dateValue(value,fallback=''){
   const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,'0'),day=String(d.getDate()).padStart(2,'0');
   return `${y}-${m}-${day}`;
 }
-function movement({id='',kind='',source='',label='',amount=0,date='',at='',method='',sourceId='',editable=false}){
+function movement({id='',kind='',source='',label='',amount=0,date='',at='',method='',sourceId='',editable=false,effectiveDate='',account='',updatedAt=''}){
   const signed=Number(amount||0)||0;
   if(!signed)return null;
-  return {id:text(id),kind:text(kind),source:text(source),label:text(label),amount:signed,date:dateValue(date,at),at:atValue(at,date),method:text(method),sourceId:text(sourceId),editable:!!editable};
+  return {id:text(id),kind:text(kind),source:text(source),label:text(label),amount:signed,date:dateValue(date,at),at:atValue(at,date),method:text(method),sourceId:text(sourceId),editable:!!editable,effectiveDate,account,updatedAt};
 }
 function bookingCashRows(booking){
   const rows=arr(booking?.payments).filter(row=>num(row?.amount)>0);
@@ -63,7 +63,7 @@ function bookingCashRows(booking){
       kind:'booking_payment',source:'حجز',label:`${booking.name||'عميل'} #${booking.code||''}`,
       amount:num(row.amount),date:row.date||booking.date,
       at:row.createdAt||row.date||booking.createdAt||booking.date,
-      method:row.method||'غير محدد',sourceId:booking.id
+      method:row.method||'غير محدد',sourceId:booking.id,effectiveDate:row.type==='legacy'?'':text(row.date),updatedAt:row.updatedAt
     })).filter(Boolean);
   }
   const fallback=Math.max(0,num(booking?.paid)-num(booking?.customerCreditApplied));
@@ -79,7 +79,7 @@ function subscriptionCashRows(subscription){
     id:'subscription-payment:'+text(subscription?.id)+':'+text(row?.id||index),
     kind:'subscription_payment',source:'اشتراك',label:subscription?.name||subscription?.customerName||'اشتراك',
     amount:num(row.amount),date:row.date||row.createdAt||subscription?.createdAt,
-    at:row.createdAt||row.date||subscription?.createdAt,method:row.method||'غير محدد',sourceId:subscription?.id
+    at:row.createdAt||row.date||subscription?.createdAt,method:row.method||'غير محدد',sourceId:subscription?.id,effectiveDate:text(row.date),updatedAt:row.updatedAt
   })).filter(Boolean);
   const recorded=history.reduce((sum,row)=>sum+num(row.amount),0);
   const fallback=Math.max(0,num(subscription?.paid)-recorded);
@@ -178,7 +178,7 @@ function buildMovements(state){
     rows.push(movement({
       id:'expense:'+text(expense.id),kind:expenseType,source,
       label:`${expense.ref||''} ${expense.title||'مصروف'}`.trim(),amount:-amount,date:expense.date,
-      at:expense.createdAt||expense.date||expense.updatedAt,method:expense.paymentMethod||'غير محدد',sourceId:expense.id
+      at:expense.createdAt||expense.date||expense.updatedAt,method:expense.paymentMethod||'غير محدد',sourceId:expense.id,effectiveDate:text(expense.date),account:expense.fundingAccount,updatedAt:expense.updatedAt
     }));
   }
   for(const note of arr(db.accountingNotes)){
@@ -186,14 +186,14 @@ function buildMovements(state){
     if(principal>0)rows.push(movement({
       id:'advance:'+text(note.id),kind:'personal_advance',source:'سلفة/ذمة',
       label:note.title||'سلفة من حساب المنتجع',amount:-principal,date:note.date,
-      at:note.createdAt||note.date,sourceId:note.id
+      at:note.createdAt||note.date,sourceId:note.id,effectiveDate:text(note.date),updatedAt:note.updatedAt
     }));
     for(const payment of arr(note?.payments)){
       const amount=num(payment?.amount);if(!amount)continue;
       rows.push(movement({
         id:'advance-repayment:'+text(note.id)+':'+text(payment.id),kind:'advance_repayment',source:'سداد سلفة',
         label:note.title||'سداد سلفة',amount,date:payment.date,
-        at:payment.createdAt||payment.date,sourceId:note.id
+        at:payment.createdAt||payment.date,sourceId:note.id,effectiveDate:text(payment.date),updatedAt:payment.updatedAt
       }));
     }
   }
@@ -203,7 +203,7 @@ function buildMovements(state){
       id:'manual:'+text(row.id),kind:row.direction==='out'?'manual_out':'manual_in',source:'حركة يدوية',
       label:row.note|| (row.direction==='out'?'سحب يدوي':'إيداع يدوي'),
       amount:(row.direction==='out'?-1:1)*num(row.amount),date:row.date,
-      at:row.createdAt||row.date,sourceId:row.id,editable:true
+      at:row.createdAt||row.date,sourceId:row.id,editable:true,effectiveDate:text(row.date),updatedAt:row.updatedAt
     }));
   }
   return rows.filter(Boolean).sort((a,b)=>String(a.at||a.date).localeCompare(String(b.at||b.date)));
