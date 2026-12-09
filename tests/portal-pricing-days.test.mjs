@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const source=fs.readFileSync(new URL('../resort/portal-pricing-days.js',import.meta.url),'utf8');
-const marker='const HIJRI_NUMERIC_FORMATTER';
+const marker='const OFFICIAL_OCCASIONS';
 const markerIndex=source.indexOf(marker);
 assert.notEqual(markerIndex,-1,'pricing classifier marker must remain present');
 const classifierSource=`${source.slice(0,markerIndex)}\n})();`;
@@ -77,4 +77,19 @@ test('confirmation for an unavailable day cannot submit a request',async()=>{
   assert.equal(h.button.getAttribute('aria-disabled'),'true');
   await h.button.dispatch('click');
   assert.equal(h.calls(),0);
+});
+
+test('school holidays and official occasions exclude the December university break',()=>{
+  const end=source.indexOf('function installEnhancementStyles(){');
+  assert.ok(end>0);
+  const context={window:{}};
+  vm.runInNewContext(source.slice(0,end)+'})();',context);
+  const lookup=date=>Array.from(context.window.getSaudiCalendarEvents(date),event=>event.name);
+  for(let day=27;day<=31;day++)assert.deepEqual(lookup(`2026-12-${day}`),[]);
+  assert.deepEqual(lookup('2027-01-06'),[]);
+  assert.deepEqual(lookup('2027-01-07'),['إجازة إضافية — مدارس القصيم']);
+  assert.deepEqual(lookup('2027-01-08'),['إجازة منتصف العام الدراسي']);
+  assert.deepEqual(lookup('2027-01-16'),['إجازة منتصف العام الدراسي']);
+  assert.deepEqual(lookup('2027-01-17'),[]);
+  assert.deepEqual(lookup('2027-09-23'),['اليوم الوطني']);
 });
