@@ -15,125 +15,32 @@ try{
 
 window.isPortalHighDemandDay=isHighDemandPortalDay;
 
-const HIJRI_NUMERIC_FORMATTER=new Intl.DateTimeFormat('en-US-u-ca-islamic-umalqura',{
-  year:'numeric',month:'numeric',day:'numeric'
-});
+const OFFICIAL_OCCASIONS={'02-22':'يوم التأسيس','09-23':'اليوم الوطني'};
 
 const SCHOOL_HOLIDAYS_1448_1449=[
-  {start:'2026-09-23',end:'2026-09-26',name:'إجازة اليوم الوطني — مدارس',kind:'school',audience:'طلاب المدارس'},
-  {start:'2026-11-20',end:'2026-11-28',name:'إجازة الخريف — مدارس',kind:'school',audience:'طلاب المدارس'},
-  {start:'2027-01-08',end:'2027-01-16',name:'إجازة منتصف العام — مدارس',kind:'school',audience:'طلاب المدارس'},
-  {start:'2027-02-19',end:'2027-02-22',name:'إجازة يوم التأسيس — مدارس',kind:'school',audience:'طلاب المدارس'},
-  {start:'2027-02-26',end:'2027-03-13',name:'إجازة عيد الفطر — مدارس',kind:'school',audience:'طلاب المدارس'},
-  {start:'2027-05-07',end:'2027-05-22',name:'إجازة عيد الأضحى — مدارس',kind:'school',audience:'طلاب المدارس'},
-  {start:'2027-06-24',end:'2027-08-28',name:'إجازة نهاية العام — مدارس',kind:'school',audience:'طلاب المدارس'}
+  {start:'2026-09-23',end:'2026-09-26',name:'إجازة اليوم الوطني',kind:'school',audience:'طلاب المدارس'},
+  {start:'2026-11-20',end:'2026-11-28',name:'إجازة الخريف',kind:'school',audience:'طلاب المدارس'},
+  {start:'2027-01-08',end:'2027-01-16',name:'إجازة منتصف العام الدراسي',kind:'school',audience:'طلاب المدارس'},
+  {start:'2027-02-19',end:'2027-02-22',name:'إجازة يوم التأسيس',kind:'school',audience:'طلاب المدارس'},
+  {start:'2027-02-26',end:'2027-03-13',name:'إجازة عيد الفطر',kind:'school',audience:'طلاب المدارس'},
+  {start:'2027-05-07',end:'2027-05-22',name:'إجازة عيد الأضحى',kind:'school',audience:'طلاب المدارس'},
+  {start:'2026-10-25',end:'2026-10-25',name:'إجازة إضافية — مدارس القصيم',kind:'school',audience:'طلاب مدارس القصيم'},
+  {start:'2026-11-29',end:'2026-11-29',name:'إجازة إضافية — مدارس القصيم',kind:'school',audience:'طلاب مدارس القصيم'},
+  {start:'2027-01-07',end:'2027-01-07',name:'إجازة إضافية — مدارس القصيم',kind:'school',audience:'طلاب مدارس القصيم'},
+  {start:'2027-04-11',end:'2027-04-11',name:'إجازة إضافية — مدارس القصيم',kind:'school',audience:'طلاب مدارس القصيم'},
+  {start:'2027-06-25',end:'2027-08-21',name:'إجازة نهاية العام',kind:'school',audience:'طلاب المدارس'}
 ];
-
-const PUBLIC_UNIVERSITY_REFERENCE_NAMES=[
-  'جامعة الملك سعود',
-  'جامعة الملك عبدالعزيز',
-  'جامعة أم القرى',
-  'جامعة القصيم'
-];
-
-const PUBLIC_UNIVERSITY_REFERENCE_NOTE='نافذة مجمعة من تقاويم الجامعات الحكومية المرجعية؛ قد تختلف البداية أو النهاية من جامعة لأخرى، ولا يعني ذلك أن جميع الجامعات في إجازة طوال كامل الفترة.';
-
-const PUBLIC_UNIVERSITY_HOLIDAYS_1448_1449=[
-  {start:'2026-09-23',end:'2026-09-26',name:'إجازة اليوم الوطني — جامعات حكومية',kind:'university',audience:'طلاب الجامعات الحكومية المرجعية',note:PUBLIC_UNIVERSITY_REFERENCE_NOTE},
-  {start:'2026-11-20',end:'2026-11-28',name:'إجازة الخريف — جامعات حكومية',kind:'university',audience:'طلاب الجامعات الحكومية المرجعية',note:PUBLIC_UNIVERSITY_REFERENCE_NOTE},
-  {start:'2026-12-27',end:'2027-01-16',name:'إجازة منتصف العام — جامعات حكومية',kind:'university',audience:'طلاب الجامعات الحكومية المرجعية',note:PUBLIC_UNIVERSITY_REFERENCE_NOTE},
-  {start:'2027-02-21',end:'2027-02-22',name:'إجازة يوم التأسيس — جامعات حكومية',kind:'university',audience:'طلاب الجامعات الحكومية المرجعية',note:PUBLIC_UNIVERSITY_REFERENCE_NOTE},
-  {start:'2027-02-14',end:'2027-03-13',name:'إجازة عيد الفطر — جامعات حكومية',kind:'university',audience:'طلاب الجامعات الحكومية المرجعية',note:PUBLIC_UNIVERSITY_REFERENCE_NOTE},
-  {start:'2027-04-30',end:'2027-05-22',name:'إجازة عيد الأضحى — جامعات حكومية',kind:'university',audience:'طلاب الجامعات الحكومية المرجعية',note:PUBLIC_UNIVERSITY_REFERENCE_NOTE},
-  {start:'2027-06-20',end:'2027-08-28',name:'إجازة نهاية العام — جامعات حكومية',kind:'university',audience:'طلاب الجامعات الحكومية المرجعية',note:'تختلف بداية إجازة نهاية العام حسب الجامعة، وقد يستمر الفصل الصيفي لبعض الطلاب.'}
-];
-
-function hijriPartsForDate(date){
-  const values={};
-  HIJRI_NUMERIC_FORMATTER.formatToParts(date).forEach(part=>{
-    if(part.type==='year'||part.type==='month'||part.type==='day')values[part.type]=Number(part.value);
-  });
-  return values;
-}
 
 function dateAtNoon(iso){
   return new Date(`${iso}T12:00:00`);
 }
 
-function isIsoInRange(iso,start,end){
-  return iso>=start&&iso<=end;
-}
-
-function isFitrPrivateHoliday(date,hijri){
-  if(hijri.month===9&&hijri.day===30)return true;
-  if(hijri.month!==10||hijri.day<1||hijri.day>4)return false;
-
-  const shawwalFirst=new Date(date);
-  shawwalFirst.setDate(shawwalFirst.getDate()-(hijri.day-1));
-  const previousDay=new Date(shawwalFirst);
-  previousDay.setDate(previousDay.getDate()-1);
-  const previousHijri=hijriPartsForDate(previousDay);
-  const ramadanHadThirtyDays=previousHijri.month===9&&previousHijri.day===30;
-
-  return hijri.day<=(ramadanHadThirtyDays?3:4);
-}
-
-function isPublicFitrHoliday(hijri){
-  return (hijri.month===9&&hijri.day>=25)||(hijri.month===10&&hijri.day<=5);
-}
-
-function isPublicAdhaHoliday(hijri){
-  return hijri.month===12&&hijri.day>=5&&hijri.day<=15;
-}
-
-function isPrivateAdhaHoliday(hijri){
-  return hijri.month===12&&hijri.day>=9&&hijri.day<=12;
-}
-
-function pushUniqueEvent(events,event){
-  if(!event||!event.name)return;
-  const key=`${event.name}|${event.audience||''}`;
-  if(events.some(item=>`${item.name}|${item.audience||''}`===key))return;
-  events.push(event);
-}
-
 function getSaudiCalendarEvents(iso){
-  const date=dateAtNoon(iso);
-  if(Number.isNaN(date.getTime()))return [];
-
-  const events=[];
-  const month=date.getMonth()+1;
-  const day=date.getDate();
-  const hijri=hijriPartsForDate(date);
-
-  if(month===2&&day===22){
-    pushUniqueEvent(events,{name:'يوم التأسيس',kind:'national',audience:'قطاع عام وخاص + تعليم'});
+  const events=SCHOOL_HOLIDAYS_1448_1449.filter(event=>iso>=event.start&&iso<=event.end);
+  const occasion=OFFICIAL_OCCASIONS[iso.slice(5)];
+  if(occasion&&!events.some(event=>event.name==='إجازة '+occasion)){
+    events.unshift({name:occasion,kind:'national',audience:'مناسبة رسمية'});
   }
-  if(month===9&&day===23){
-    pushUniqueEvent(events,{name:'اليوم الوطني السعودي',kind:'national',audience:'قطاع عام وخاص + تعليم'});
-  }
-
-  if(isPublicFitrHoliday(hijri)){
-    pushUniqueEvent(events,{name:'إجازة عيد الفطر — قطاع حكومي',kind:'public',audience:'موظفو القطاع العام'});
-  }
-  if(isFitrPrivateHoliday(date,hijri)){
-    pushUniqueEvent(events,{name:'إجازة عيد الفطر — قطاع خاص',kind:'private',audience:'موظفو القطاع الخاص'});
-  }
-  if(isPublicAdhaHoliday(hijri)){
-    pushUniqueEvent(events,{name:'إجازة عيد الأضحى — قطاع حكومي',kind:'public',audience:'موظفو القطاع العام'});
-  }
-  if(isPrivateAdhaHoliday(hijri)){
-    pushUniqueEvent(events,{name:'إجازة عيد الأضحى — قطاع خاص',kind:'private',audience:'موظفو القطاع الخاص'});
-  }
-
-  SCHOOL_HOLIDAYS_1448_1449.forEach(event=>{
-    if(isIsoInRange(iso,event.start,event.end))pushUniqueEvent(events,event);
-  });
-
-  PUBLIC_UNIVERSITY_HOLIDAYS_1448_1449.forEach(event=>{
-    if(isIsoInRange(iso,event.start,event.end))pushUniqueEvent(events,event);
-  });
-
   return events;
 }
 
@@ -143,7 +50,6 @@ function getSaudiOfficialHoliday(iso){
 
 window.getSaudiCalendarEvents=getSaudiCalendarEvents;
 window.getSaudiOfficialHoliday=getSaudiOfficialHoliday;
-window.PUBLIC_UNIVERSITY_REFERENCE_NAMES=[...PUBLIC_UNIVERSITY_REFERENCE_NAMES];
 
 function installEnhancementStyles(){
   if(document.getElementById('portalBookingEnhancementStyles'))return;
@@ -221,7 +127,7 @@ function ensureHolidayLegend(){
   if(!legend.querySelector('.holiday-calendar-note')){
     const note=document.createElement('div');
     note.className='holiday-calendar-note';
-    note.textContent=`يشمل القطاع الحكومي والخاص ومدارس التعليم العام 1448–1449هـ. للجامعات نعتمد مرجع الجامعات الحكومية المعروفة: ${PUBLIC_UNIVERSITY_REFERENCE_NAMES.join('، ')}، وتظهر نافذة الإجازة المجمعة لأن التواريخ قد تختلف بين جامعة وأخرى.`;
+    note.textContent='المناسبات الرسمية وإجازات طلاب المدارس الحكومية، بما فيها الإجازات الإضافية المعتمدة لمدارس القصيم.';
     legend.appendChild(note);
   }
 }

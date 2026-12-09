@@ -8,7 +8,7 @@ const loader=await readFile(new URL('../home-dashboard-polish.js',import.meta.ur
 
 test('approved calendar layer is loaded independently',()=>{
   assert.match(loader,/calendar-approved-design\.css\?v=20260826-1/);
-  assert.match(loader,/calendar-approved-design\.js\?v=20260826-1/);
+  assert.match(loader,/calendar-approved-design\.js\?v=20261209-1/);
   assert.match(loader,/approvedCalendarDesign/);
 });
 
@@ -16,7 +16,7 @@ test('calendar keeps customer names and adds monthly occasions',()=>{
   assert.match(js,/calendar-approved-client/);
   assert.match(js,/مناسبات هذا الشهر/);
   assert.match(js,/سعر المناسبة يحدد من قبل الإدارة/);
-  assert.match(js,/اليوم الوطني السعودي/);
+  assert.match(js,/اليوم الوطني/);
   assert.match(js,/يوم التأسيس/);
 });
 

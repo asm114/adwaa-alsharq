@@ -3,56 +3,34 @@
 if(window.__adwaaApprovedCalendarDesignInstalled)return;
 window.__adwaaApprovedCalendarDesignInstalled=true;
 
+const OFFICIAL_OCCASIONS={'02-22':'يوم التأسيس','09-23':'اليوم الوطني'};
+
 const SCHOOL_HOLIDAYS=[
-  {start:'2026-09-23',end:'2026-09-26',name:'إجازة اليوم الوطني — مدارس',audience:'طلاب المدارس'},
-  {start:'2026-11-20',end:'2026-11-28',name:'إجازة الخريف — مدارس',audience:'طلاب المدارس'},
-  {start:'2027-01-08',end:'2027-01-16',name:'إجازة منتصف العام — مدارس',audience:'طلاب المدارس'},
-  {start:'2027-02-19',end:'2027-02-22',name:'إجازة يوم التأسيس — مدارس',audience:'طلاب المدارس'},
-  {start:'2027-02-26',end:'2027-03-13',name:'إجازة عيد الفطر — مدارس',audience:'طلاب المدارس'},
-  {start:'2027-05-07',end:'2027-05-22',name:'إجازة عيد الأضحى — مدارس',audience:'طلاب المدارس'},
-  {start:'2027-06-24',end:'2027-08-28',name:'إجازة نهاية العام — مدارس',audience:'طلاب المدارس'}
+  {start:'2026-09-23',end:'2026-09-26',name:'إجازة اليوم الوطني',audience:'طلاب المدارس'},
+  {start:'2026-11-20',end:'2026-11-28',name:'إجازة الخريف',audience:'طلاب المدارس'},
+  {start:'2027-01-08',end:'2027-01-16',name:'إجازة منتصف العام الدراسي',audience:'طلاب المدارس'},
+  {start:'2027-02-19',end:'2027-02-22',name:'إجازة يوم التأسيس',audience:'طلاب المدارس'},
+  {start:'2027-02-26',end:'2027-03-13',name:'إجازة عيد الفطر',audience:'طلاب المدارس'},
+  {start:'2027-05-07',end:'2027-05-22',name:'إجازة عيد الأضحى',audience:'طلاب المدارس'},
+  {start:'2026-10-25',end:'2026-10-25',name:'إجازة إضافية — مدارس القصيم',audience:'طلاب مدارس القصيم'},
+  {start:'2026-11-29',end:'2026-11-29',name:'إجازة إضافية — مدارس القصيم',audience:'طلاب مدارس القصيم'},
+  {start:'2027-01-07',end:'2027-01-07',name:'إجازة إضافية — مدارس القصيم',audience:'طلاب مدارس القصيم'},
+  {start:'2027-04-11',end:'2027-04-11',name:'إجازة إضافية — مدارس القصيم',audience:'طلاب مدارس القصيم'},
+  {start:'2027-06-25',end:'2027-08-21',name:'إجازة نهاية العام',audience:'طلاب المدارس'}
 ];
-const UNIVERSITY_HOLIDAYS=[
-  {start:'2026-09-23',end:'2026-09-26',name:'إجازة اليوم الوطني — جامعات حكومية',audience:'الملك سعود، الملك عبدالعزيز، أم القرى، القصيم'},
-  {start:'2026-11-20',end:'2026-11-28',name:'إجازة الخريف — جامعات حكومية',audience:'الجامعات الحكومية المرجعية'},
-  {start:'2026-12-27',end:'2027-01-16',name:'إجازة منتصف العام — جامعات حكومية',audience:'الجامعات الحكومية المرجعية'},
-  {start:'2027-02-21',end:'2027-02-22',name:'إجازة يوم التأسيس — جامعات حكومية',audience:'الجامعات الحكومية المرجعية'},
-  {start:'2027-02-14',end:'2027-03-13',name:'إجازة عيد الفطر — جامعات حكومية',audience:'الجامعات الحكومية المرجعية'},
-  {start:'2027-04-30',end:'2027-05-22',name:'إجازة عيد الأضحى — جامعات حكومية',audience:'الجامعات الحكومية المرجعية'},
-  {start:'2027-06-20',end:'2027-08-28',name:'إجازة نهاية العام — جامعات حكومية',audience:'قد يستمر الفصل الصيفي لبعض الطلاب'}
-];
-const HIJRI_NUMERIC=new Intl.DateTimeFormat('en-US-u-ca-islamic-umalqura',{year:'numeric',month:'numeric',day:'numeric'});
 let approvedPortalSeasons=[];
 let seasonLoadStarted=false;
 
 function safe(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[ch]))}
 function isoForDate(date){return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`}
 function noon(iso){return new Date(`${iso}T12:00:00`)}
-function hijriNumeric(date){const out={};HIJRI_NUMERIC.formatToParts(date).forEach(part=>{if(['year','month','day'].includes(part.type))out[part.type]=Number(part.value)});return out}
-function inRange(iso,start,end){return iso>=start&&iso<=end}
-function pushUnique(list,event){if(!event?.name)return;const key=`${event.name}|${event.audience||''}`;if(!list.some(x=>`${x.name}|${x.audience||''}`===key))list.push(event)}
-function publicFitr(h){return (h.month===9&&h.day>=25)||(h.month===10&&h.day<=5)}
-function publicAdha(h){return h.month===12&&h.day>=5&&h.day<=15}
-function privateAdha(h){return h.month===12&&h.day>=9&&h.day<=12}
-function privateFitr(date,h){
-  if(h.month===9&&h.day===30)return true;
-  if(h.month!==10||h.day<1||h.day>4)return false;
-  const first=new Date(date);first.setDate(first.getDate()-(h.day-1));
-  const prev=new Date(first);prev.setDate(prev.getDate()-1);const p=hijriNumeric(prev);
-  return h.day<=((p.month===9&&p.day===30)?3:4);
-}
 function approvedEvents(iso){
-  const date=noon(iso);if(Number.isNaN(date.getTime()))return [];
-  const list=[],m=date.getMonth()+1,d=date.getDate(),h=hijriNumeric(date);
-  if(m===2&&d===22)pushUnique(list,{name:'يوم التأسيس',audience:'قطاع عام وخاص + تعليم'});
-  if(m===9&&d===23)pushUnique(list,{name:'اليوم الوطني السعودي',audience:'قطاع عام وخاص + تعليم'});
-  if(publicFitr(h))pushUnique(list,{name:'إجازة عيد الفطر — قطاع حكومي',audience:'موظفو القطاع العام'});
-  if(privateFitr(date,h))pushUnique(list,{name:'إجازة عيد الفطر — قطاع خاص',audience:'موظفو القطاع الخاص'});
-  if(publicAdha(h))pushUnique(list,{name:'إجازة عيد الأضحى — قطاع حكومي',audience:'موظفو القطاع العام'});
-  if(privateAdha(h))pushUnique(list,{name:'إجازة عيد الأضحى — قطاع خاص',audience:'موظفو القطاع الخاص'});
-  SCHOOL_HOLIDAYS.forEach(e=>{if(inRange(iso,e.start,e.end))pushUnique(list,e)});
-  UNIVERSITY_HOLIDAYS.forEach(e=>{if(inRange(iso,e.start,e.end))pushUnique(list,e)});
-  return list;
+  const events=SCHOOL_HOLIDAYS.filter(event=>iso>=event.start&&iso<=event.end);
+  const occasion=OFFICIAL_OCCASIONS[iso.slice(5)];
+  if(occasion&&!events.some(event=>event.name==='إجازة '+occasion)){
+    events.unshift({name:occasion,audience:'مناسبة رسمية'});
+  }
+  return events;
 }
 window.getApprovedSaudiCalendarEvents=approvedEvents;
 

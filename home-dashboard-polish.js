@@ -104,7 +104,7 @@ function addStyles(){
     const link=document.createElement('link');link.rel='stylesheet';link.href='calendar-approved-design.css?v=20260826-1';link.dataset.approvedCalendarDesign='1';document.head.appendChild(link);
   }
   if(!document.querySelector('script[data-approved-calendar-design]')){
-    const script=document.createElement('script');script.src='calendar-approved-design.js?v=20260826-1';script.defer=true;script.dataset.approvedCalendarDesign='1';document.head.appendChild(script);
+    const script=document.createElement('script');script.src='calendar-approved-design.js?v=20261209-1';script.defer=true;script.dataset.approvedCalendarDesign='1';document.head.appendChild(script);
   }
 }
 
