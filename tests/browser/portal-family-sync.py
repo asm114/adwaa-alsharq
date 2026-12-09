@@ -97,7 +97,7 @@ def main():
    target.add_init_script("if(location.hostname==='admin.test'&&!localStorage.getItem('adwaaDB'))localStorage.setItem('adwaaDB',"+json.dumps(json.dumps(db.core))+");")
    target.route('**/*',route_handler)
   isolate(context)
-  admin=context.new_page();admin.on('pageerror',lambda e:errors.append(str(e)));admin.on('dialog',lambda d:d.accept())
+  admin=context.new_page();admin.on('pageerror',lambda e:errors.append(e.stack or str(e)));admin.on('dialog',lambda d:d.accept())
   admin.goto('https://admin.test/',wait_until='load')
   try:
    admin.wait_for_function("typeof syncPortalAvailabilityFromBookings==='function' && window.portalAdminAuthState?.ready===true && window.__adwaaAuthoritativeBookingSubmitInstalled && remoteReady===true",timeout=20000)
@@ -105,11 +105,55 @@ def main():
    print('ADMIN STARTUP',errors,admin.evaluate("({status:document.getElementById('syncStatus').textContent,errors:window.__qaErrors,portal:window.portalAdminAuthState?.ready})"),flush=True)
    raise
   print('ADMIN READY',flush=True)
+  if os.environ.get('ADWAA_CHECK_BANK')=='1':
+   panel=admin.locator('#bankReconciliation')
+   admin.evaluate("switchView('expenses',document.querySelector('[data-view=expenses]'))")
+   panel.wait_for()
+   panel.locator('[name=type]').select_option('opening')
+   panel.locator('[name=date]').fill('2026-10-01')
+   panel.locator('[name=amount]').fill('300')
+   panel.locator('[name=evidence]').fill('Synthetic opening statement')
+   panel.locator('#bankSubmit').click()
+   try:
+    admin.wait_for_function("document.querySelector('#bankSaveStatus').textContent.includes('تم تأكيد')",timeout=10000)
+   except Exception:
+    print('BANK FORM',panel.locator('#bankSaveStatus').text_content(),errors,
+     panel.locator('form').evaluate("(form) => [...form.elements].filter(e => !e.validity.valid).map(e => [e.name,e.validationMessage])"),flush=True)
+    raise
+   check(db.core['bankReconciliation']['events'][0]['amount']==30000,'opening saved through the finance form and reread from isolated Core')
+
+   panel.locator('[name=type]').select_option('reconciliation')
+   panel.locator('[name=date]').fill('2026-10-15')
+   panel.locator('[name=amount]').fill('200')
+   panel.locator('[name=evidence]').fill('Synthetic bank statement')
+   db.fail_core=True
+   panel.locator('#bankSubmit').click()
+   admin.wait_for_function("document.querySelector('#bankSaveStatus').textContent.includes('تعذر تأكيد')")
+   check(len(db.core['bankReconciliation']['events'])==1,'failed financial save did not write the reconciliation')
+   check(admin.evaluate('db.bankReconciliation.events.length')==1,'failed financial save did not present unconfirmed history')
+   db.fail_core=False
+   check(admin.evaluate('loadRemoteData()'),'pending reconciliation recovered and verified')
+   check(db.core['bankReconciliation']['events'][-1]['difference']==-10000,'difference persisted after retry without posting an expense')
+   check(db.core['expenses']==[],'reconciliation did not change expenses')
+   check(panel.locator('#bankSubmit').evaluate('(button) => button.getBoundingClientRect().height >= 44'),'finance submit target is at least 44 CSS pixels')
+   check(panel.evaluate('(node) => node.scrollWidth <= node.clientWidth + 1'),'finance panel fits this browser viewport')
+   panel.locator('#bankHistory').locator('..').evaluate('(node) => node.open=true')
+   check(panel.locator('#bankHistory').inner_text().count('Synthetic bank statement')==1,'history shows one reconciliation after save recovery')
+   panel.locator('#bankStatement').locator('..').locator('..').evaluate('(node) => node.open=true')
+   panel.locator('#bankStatement').fill('2026-10-15, -17.50')
+   panel.locator('#bankCompareStatement').click()
+   check('في الكشف فقط' in panel.locator('#bankStatementRows').inner_text(),'statement comparison identifies a bank-only movement without saving')
+   check(len(db.core['bankReconciliation']['events'])==2,'statement review leaves the archive unchanged')
+   check(panel.locator('#bankExportReport').is_enabled(),'daily account report is available independently in administration')
+   check(not errors,'financial scenario completed without uncaught browser errors: '+repr(errors))
+   if os.environ.get('ADWAA_BANK_ONLY')=='1':
+    browser.close()
+    return
   (OUT/'debug-state.json').write_text(json.dumps({'core':db.core,'local':admin.evaluate('db'),'operations':db.operations,'errors':errors},ensure_ascii=False,indent=2))
   check(admin.evaluate("db.bookings.some(row=>row.id==='existing-customer')"),'pre-existing synthetic booking loaded from core before any action')
   public=[]
   for origin in ['portal.test','standalone.test','embedded.test']:
-   page=context.new_page();page.on('pageerror',lambda e:errors.append(str(e)));page.goto('https://'+origin+'/',wait_until='load');page.wait_for_function('availabilityReady===true');page.evaluate("calendarCursor=new Date(2026,9,1);renderCalendar()")
+   page=context.new_page();page.on('pageerror',lambda e:errors.append(e.stack or str(e)));page.goto('https://'+origin+'/',wait_until='load');page.wait_for_function('availabilityReady===true');page.evaluate("calendarCursor=new Date(2026,9,1);renderCalendar()")
    public.append(page)
   def day(page,date,blocked):return page.locator('[data-date="'+date+'"]').is_disabled()==blocked
   def refresh_public():

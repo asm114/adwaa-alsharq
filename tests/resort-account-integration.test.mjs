@@ -9,7 +9,7 @@ test('app state preserves the resort account and loads the cash ledger core',asy
   const html=await read('index.html');
   assert.match(html,/resortAccount:\{calibration:null,financialRepairVersion:0,manualMovements:\[\]\}/);
   assert.match(html,/ResortAccountCore\?\.normalizeAccount\(x\.resortAccount\)/);
-  assert.match(html,/resort-account-core\.js\?v=20260922-2/);
+  assert.match(html,/resort-account-core\.js\?v=20261209-bank-2/);
 });
 
 test('expense form uses six approved categories and preserves historical categories',async()=>{
@@ -18,7 +18,7 @@ test('expense form uses six approved categories and preserves historical categor
   const selected=html.split('<select id="eCat">')[1]?.split('</select>')[0];
   assert.ok(selected,'expense category field exists');
   const categories=selected.split('<option>').slice(1).map(part=>part.split('</option>')[0]);
-  assert.deepEqual(categories,['كهرباء','مياه','رواتب وأجور','صيانة','مشتريات ومستلزمات','أخرى']);
+  assert.deepEqual(categories,['كهرباء','ماء','رواتب وأجور','صيانة','مشتريات ومستلزمات','أخرى']);
   assert.ok(html.includes("eCat.value='أخرى'"));
   assert.ok(html.includes('legacyOption=new Option(x.cat,x.cat)'));
   assert.ok(html.includes('paymentMethod:ePayment.value'));
@@ -35,9 +35,9 @@ test('customer credit and payment history agree on paid = cash + applied credit'
 
 test('resort account UI shows available balance and cash outflow and supports calibration',async()=>{
   const js=await read('resort-account-balance.js');
-  assert.match(js,/الرصيد المتاح في حساب المنتجع/);
+  assert.match(js,/إجمالي الرصيد التشغيلي/);
   assert.match(js,/الخارج من حساب المنتجع/);
-  assert.match(js,/ضبط الرصيد الحالي/);
+  assert.match(js,/ضبط الإجمالي التشغيلي/);
   assert.match(js,/Core\.customerCashCollected/);
   assert.match(js,/Core\.cashOutflow/);
   assert.match(js,/financialRepairVersion/);
@@ -59,7 +59,7 @@ test('refunds commissions expenses and advances feed the balance without changin
 test('finance loader brings the resort balance after commission workflow',async()=>{
   const loader=await read('subscription-booking-type.js');
   const commission=loader.indexOf('commission-transfer-workflow.js?v=20260922-1');
-  const account=loader.indexOf('resort-account-balance.js?v=20260921-1');
+  const account=loader.indexOf('resort-account-balance.js?v=20261209-bank-1');
   assert.ok(commission>=0);
   assert.ok(account>commission);
 });

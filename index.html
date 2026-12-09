@@ -418,10 +418,11 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
 <section id="expenses" class="view">
   <div class="finance-toolbar">
     <div><label class="label" for="financePeriod">الفترة</label><select id="financePeriod" onchange="renderExpenses()"><option value="month">هذا الشهر</option><option value="year">هذه السنة</option><option value="all">كل الفترات</option></select></div>
-    <div><label class="label" for="financeCategory">التصنيف</label><select id="financeCategory" onchange="renderExpenses()"><option value="">جميع التصنيفات</option><option>كهرباء</option><option>مياه</option><option>رواتب وأجور</option><option>صيانة</option><option>مشتريات ومستلزمات</option><option>أخرى</option></select></div>
+    <div><label class="label" for="financeCategory">التصنيف</label><select id="financeCategory" onchange="renderExpenses()"><option value="">جميع التصنيفات</option><option>كهرباء</option><option>ماء</option><option>رواتب وأجور</option><option>صيانة</option><option>مشتريات ومستلزمات</option><option>أخرى</option></select></div>
     <select id="financePayment" hidden aria-hidden="true"><option value="">جميع الطرق</option></select>
     <button class="primary" onclick="openExpense()">+ إضافة مصروف</button>
   </div>
+
 
   <div class="finance-summary">
     <div class="finance-card"><small>الإيراد الفعلي</small><div class="amount finance-positive" id="finRevenue">0 ر.س</div></div>
@@ -433,6 +434,43 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
     <div class="finance-card"><small>عمولات المدير المستحقة</small><div class="amount status-warning" id="finCommissionOutstanding">0 ر.س</div></div>
     <div class="finance-card"><small>عمولات تم استلامها</small><div class="amount status-success" id="finCommissionReceived">0 ر.س</div></div>
   </div>
+
+  <section id="bankReconciliation" class="section" aria-labelledby="bankReconciliationTitle">
+    <div class="section-head"><h3 id="bankReconciliationTitle">المطابقة المالية</h3></div>
+    <form class="form-grid" style="padding:0 18px 14px">
+      <label>الحساب<select name="account"><option value="bank">البنك</option><option value="cash">النقدية</option></select></label>
+      <label>العملية<select name="type"><option value="reconciliation">تسجيل مطابقة</option><option value="opening">اعتماد رصيد افتتاحي</option><option value="classification">توثيق حساب وتاريخ حركة</option><option value="verified_movement">إثبات حركة فعلية</option><option value="settlement">توثيق تسوية فرق</option><option value="close">إقفال شهري</option><option value="issue">توثيق خلل مالي</option></select></label>
+      <label>تاريخ الحركة أو المطابقة<input name="date" type="date" required aria-describedby="bankDateHelp"></label>
+      <label><span id="bankAmountLabel">الرصيد الفعلي بالريال</span><input class="resort-account-money" name="amount" type="text" inputmode="decimal" required></label>
+      <label class="full" hidden>نوع الحركة<select name="kind" disabled><option value="other_receipt">مقبوض آخر</option><option value="owner_deposit">إيداع شخصي</option><option value="owner_withdrawal">سحب شخصي</option><option value="bank_fee">رسم بنكي</option><option value="transfer">تحويل إلى الحساب الآخر</option></select></label>
+      <label class="full" hidden>الحركة المسجلة<select class="resort-account-money" name="source" disabled></select></label>
+      <label class="full" hidden>المطابقة المفتوحة<select class="resort-account-money" name="match" disabled></select></label>
+      <p id="bankDateHelp" class="meta full"></p>
+      <label class="full" hidden>القسم المتأثر<input name="area" maxlength="120" disabled></label>
+      <label class="full"><span id="bankEvidenceLabel">مرجع الإثبات أو سبب التسوية</span><input name="evidence" maxlength="500" required></label>
+      <div class="actions full"><button id="bankSubmit" class="primary" type="submit" disabled>حفظ وتحقق</button></div>
+      <output id="bankSaveStatus" class="full resort-account-money" aria-live="polite"></output>
+    </form>
+    <div class="finance-summary">
+      <div class="finance-card"><small>الرصيد الافتتاحي</small><div id="bankOpening" class="amount"></div></div>
+      <div class="finance-card"><small>الرصيد المحاسبي</small><div id="bankCalculated" class="amount"></div></div>
+      <div class="finance-card"><small>حركات تحتاج تحقق</small><div id="bankUnresolved" class="amount"></div></div>
+    </div>
+    <div style="padding:0 18px 16px">
+      <p id="bankLastMatched" class="meta"></p>
+      <p id="bankChanged" class="meta"></p>
+      <label>فترة تقرير الحساب<select id="bankReportPeriod"><option value="day">اليوم المحدد</option><option value="week">آخر 7 أيام</option><option value="month">الشهر حتى التاريخ المحدد</option></select></label>
+      <p id="bankReportTotals" class="meta resort-account-money"></p>
+      <button type="button" class="secondary" id="bankExportReport" disabled>تنزيل تقرير الحساب</button>
+      <details><summary>الحركات منذ آخر مطابقة والحركات غير المحققة</summary><ul id="bankReviewRows"></ul></details>
+      <details><summary>مقارنة بنود كشف الحساب</summary>
+        <label>ألصق التاريخ والمبلغ الموقّع، مفصولين بفاصلة لكل سطر<textarea id="bankStatement" class="resort-account-money" rows="3" placeholder="2026-12-08, -50.00"></textarea></label>
+        <button type="button" class="secondary" id="bankCompareStatement">قارن البنود</button>
+        <p class="meta" id="bankStatementStatus" role="status"></p><ul id="bankStatementRows"></ul>
+      </details>
+      <details><summary>سجل المطابقات والتسويات والإقفالات</summary><ul id="bankHistory"></ul></details>
+    </div>
+  </section>
 
   <div class="grid">
     <div class="stat"><div class="k">عمولات المدير المستحقة</div><div class="v money" id="commissionTotal">0 ر.س</div></div>
@@ -1220,7 +1258,8 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
 <div><label class="label" for="eDate">التاريخ</label><input id="eDate" type="date" required></div>
 <div class="full"><label class="label" for="eTitle">البيان</label><input id="eTitle" required placeholder="مثال: فاتورة كهرباء شهر يوليو"></div>
 <div><label class="label" for="eAmount">المبلغ</label><input id="eAmount" type="number" min="0.01" step="0.01" required></div>
-<div><label class="label" for="eCat">التصنيف</label><select id="eCat"><option>كهرباء</option><option>مياه</option><option>رواتب وأجور</option><option>صيانة</option><option>مشتريات ومستلزمات</option><option>أخرى</option></select></div>
+<div><label class="label" for="eCat">التصنيف</label><select id="eCat"><option>كهرباء</option><option>ماء</option><option>رواتب وأجور</option><option>صيانة</option><option>مشتريات ومستلزمات</option><option>أخرى</option></select></div>
+<div><label class="label" for="eFundingAccount">الحساب الذي خُصم منه المبلغ</label><select id="eFundingAccount"><option value="">يحتاج مراجعة</option><option value="bank">البنك</option><option value="cash">النقدية</option></select></div>
 <select id="ePayment" hidden aria-hidden="true"><option>نقد</option><option>تحويل</option><option>بطاقة</option><option>أخرى</option></select>
 <div><label class="label" for="eExternalRef">رقم الفاتورة/التحويل</label><input id="eExternalRef" placeholder="اختياري"></div>
 <div class="full"><label class="label" for="eNotes">ملاحظات</label><textarea id="eNotes"></textarea></div>
@@ -1252,7 +1291,9 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
 <script src="booking-financial-core.js?v=20260922-1"></script>
 <script src="booking-postponement.js?v=20260922-1"></script>
 <script src="customer-credit-core.js?v=20260920-3"></script>
-<script src="resort-account-core.js?v=20260922-2"></script>
+<script src="resort-account-core.js?v=20261209-bank-2"></script>
+<script src="bank-reconciliation-core.js?v=1"></script>
+<script defer src="bank-reconciliation-ui.js?v=1"></script>
 <script src="booking-financial-reconciliation.js?v=20260922-1"></script>
 <script src="arabic-number-input.js?v=20260921-1"></script>
 <script src="booking-date-stability.js?v=20260921-1"></script>
@@ -1530,6 +1571,7 @@ function normalizeDB(value){
     generalNotes:Array.isArray(x.generalNotes)?x.generalNotes:[],
     customerCredits:window.CustomerCreditCore?.recalculateBalances(Array.isArray(x.customerCredits)?x.customerCredits:[])||(Array.isArray(x.customerCredits)?x.customerCredits:[]),
     accountingNotes:Array.isArray(x.accountingNotes)?x.accountingNotes:[],
+    ...(x.bankReconciliation?.events?.length?{bankReconciliation:window.BankReconciliationCore.normalize(x.bankReconciliation)}:{}),
     resortAccount:window.ResortAccountCore?.normalizeAccount(x.resortAccount)||{calibration:null,financialRepairVersion:0,manualMovements:[]},
     backupHistory:Array.isArray(x.backupHistory)?x.backupHistory:[],
     auditLog:Array.isArray(x.auditLog)?x.auditLog:[],
@@ -1560,7 +1602,7 @@ async function renderDataProtectionSyncStatus(){
 async function loadRemoteData(){
   if(!currentUser){showLogin();return}
   const pending=readPendingCoreSnapshot();
-  if(pending)db=normalizeDB(pending.snapshot);
+  if(pending&&!pending.bankOperation)db=normalizeDB(pending.snapshot);
   try{
     const {data,error}=await supabaseClient
       .from('app_state')
@@ -1573,12 +1615,14 @@ async function loadRemoteData(){
     coreRevision=data?.updated_at??null;
     let confirmed=data?.data;
     if(pending){
-      if(confirmed&&await dataStateHash(confirmed)===await dataStateHash(db)){
+      const pendingState=normalizeDB(pending.snapshot);
+      if(confirmed&&await dataStateHash(confirmed)===await dataStateHash(pendingState)){
         clearPendingCoreSnapshot();
       }else{
         if(coreRevision!==pending.revision)throw new Error('تغيرت بيانات السحابة من جهاز آخر. بقي تعديلك محفوظًا على هذا الجهاز.');
-        confirmed=(await queueCoreWrite(()=>writeCoreSnapshot(db))).data;
+        confirmed=(await queueCoreWrite(()=>writeCoreSnapshot(pendingState,{bankOperation:pending.bankOperation===true}))).data;
       }
+      if(pending.bankOperation)db=normalizeDB(confirmed);
     }else if(confirmed){
       const migrationBackup=await createPreMigrationBackupFromData(confirmed,'commission-states-v1','نسخة تلقائية قبل توحيد حالات العمولة وأنواع السجلات');
       db=normalizeDB(confirmed);
@@ -1595,6 +1639,7 @@ async function loadRemoteData(){
     try{localStorage.setItem('adwaaDB',JSON.stringify(db))}catch(storageErr){console.warn('تعذر حفظ النسخة المحلية',storageErr)}
     scheduleRenderAll();
     setSyncStatus('متصل ومتزامن بحساب المدير','ok');
+    window.renderBankReconciliation?.({recovered:pending?.bankOperation===true});
     if(pending&&window.portalAdminAuthState?.ready===true)void window.syncPortalAvailabilityFromBookings?.();
     return true;
   }catch(err){
@@ -1632,13 +1677,14 @@ function exportPendingCoreSnapshot(){
   if(pending)download('adwaa-pending-edit.json',JSON.stringify(pending.snapshot,null,2),'application/json');
 }
 
-async function writeCoreSnapshot(snapshot){
+async function writeCoreSnapshot(snapshot,{bankOperation=false}={}){
   if(!currentUser?.id)throw new Error('انتهت جلسة الدخول. سجّل الدخول ثم أعد المحاولة.');
   const pending=readPendingCoreSnapshot();
   if(coreRevision===undefined)throw new Error('انتظر حتى تكتمل قراءة البيانات من السحابة.');
+  if(pending?.bankOperation&&!bankOperation)throw new Error('يوجد حفظ مالي قيد التأكيد. حدّث البيانات أولًا.');
   const revision=pending?pending.revision:coreRevision;
   if(pending&&revision!==coreRevision)throw new Error('يوجد تعديل محلي متعارض مع تعديل من جهاز آخر. نزّل نسخة التعديل للمراجعة.');
-  localStorage.setItem(pendingCoreKey(),JSON.stringify({revision,snapshot}));
+  localStorage.setItem(pendingCoreKey(),JSON.stringify({revision,snapshot,...(bankOperation?{bankOperation:true}:{})}));
   coreWriteInFlight=true;
   try{
     const hash=await dataStateHash(snapshot);
@@ -1674,6 +1720,8 @@ async function persist(){
   const snapshot=safeClone(db);
   return queueCoreWrite(async()=>{
     try{
+      // An earlier queued reconciliation can finish after this snapshot was captured.
+      if(db.bankReconciliation) snapshot.bankReconciliation=safeClone(db.bankReconciliation);
       const {hash}=await writeCoreSnapshot(snapshot);
       try{localStorage.setItem('adwaaDB',JSON.stringify(db))}catch(error){console.warn('تعذر تحديث النسخة المحلية',error)}
       return await confirmPersistedSnapshot(hash);
@@ -1696,6 +1744,32 @@ async function confirmPersistedSnapshot(hash){
   return true;
 }
 window.__adwaaReconciliationContext=()=>({db,currentUser,persist});
+window.adwaaBankContext=()=>({state:db,ready:!!currentUser&&remoteReady&&!readPendingCoreSnapshot()});
+window.saveAdwaaBankEvent=input=>queueCoreWrite(async()=>{
+  if(!currentUser?.id||!remoteReady||readPendingCoreSnapshot())throw new Error('تأكد من اتصال حساب المدير وحل أي حفظ معلق.');
+  const snapshot=safeClone(normalizeDB(db));
+  const at=new Date().toISOString();
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Riyadh'}).format(new Date(at));
+  const sourceRows=window.ResortAccountCore.buildMovements(snapshot);
+  snapshot.bankReconciliation=window.BankReconciliationCore.append(snapshot.bankReconciliation,sourceRows,input,{
+    id:crypto.randomUUID(),actor:currentUser.id,at,today
+  });
+  let hash;
+  try{
+    ({hash}=await writeCoreSnapshot(snapshot,{bankOperation:true}));
+  }catch(error){
+    remoteReady=false;
+    lastSyncError='تعذر تأكيد حفظ العملية المالية. حدّث البيانات للتحقق قبل إعادة التسجيل.';
+    setSyncStatus(lastSyncError,'error');
+    throw new Error(lastSyncError,{cause:error});
+  }
+  db.bankReconciliation=snapshot.bankReconciliation;
+  try{localStorage.setItem('adwaaDB',JSON.stringify(db))}catch(error){console.warn('تعذر تحديث النسخة المحلية',error)}
+  await confirmPersistedSnapshot(hash);
+  window.renderBankReconciliation?.();
+  return snapshot.bankReconciliation.events.at(-1);
+});
+
 
 function setSyncStatus(text,type){
   const exportButton=document.getElementById('exportPendingCore');
@@ -2875,17 +2949,17 @@ function openExpense(id){
   eId.value=id||'';
   expenseModalTitle.textContent=id?'تعديل مصروف':'إضافة مصروف';
   deleteExpenseBtn.style.display=id?'inline-flex':'none';
-  eRef.value=expenseReference();eDate.value=isoToday();eTitle.value='';eAmount.value='';Array.from(eCat.options).filter(option=>option.dataset.legacy==='true').forEach(option=>option.remove());eCat.value='أخرى';ePayment.value='نقد';eExternalRef.value='';eNotes.value='';
+  eRef.value=expenseReference();eDate.value=isoToday();eTitle.value='';eAmount.value='';Array.from(eCat.options).filter(option=>option.dataset.legacy==='true').forEach(option=>option.remove());eCat.value='أخرى';ePayment.value='نقد';eFundingAccount.value='';eExternalRef.value='';eNotes.value='';
   if(id){
     const x=db.expenses.find(e=>e.id===id);if(!x)return;
-    eRef.value=x.ref||expenseReference();eDate.value=x.date||isoToday();eTitle.value=x.title||'';eAmount.value=x.amount||'';if(x.cat && !Array.from(eCat.options).some(option=>option.value===x.cat)){const legacyOption=new Option(x.cat,x.cat);legacyOption.dataset.legacy='true';eCat.add(legacyOption);}eCat.value=x.cat||'أخرى';ePayment.value=x.paymentMethod||'نقد';eExternalRef.value=x.externalRef||'';eNotes.value=x.notes||'';
+    eRef.value=x.ref||expenseReference();eDate.value=x.date||isoToday();eTitle.value=x.title||'';eAmount.value=x.amount||'';if(x.cat && x.cat!=='مياه' && !Array.from(eCat.options).some(option=>option.value===x.cat)){const legacyOption=new Option(x.cat,x.cat);legacyOption.dataset.legacy='true';eCat.add(legacyOption);}eCat.value=x.cat==='مياه'?'ماء':(x.cat||'أخرى');eFundingAccount.value=x.fundingAccount||'';ePayment.value=x.paymentMethod||'نقد';eExternalRef.value=x.externalRef||'';eNotes.value=x.notes||'';
   }
   expenseModal.classList.add('open');
 }
 async function saveExpense(e){
   e.preventDefault();
   const amount=Math.max(0,Number(eAmount.value||0));if(!(amount>0)){alert('أدخل مبلغ مصروف أكبر من صفر.');return;}
-  const item={id:eId.value||crypto.randomUUID(),ref:eRef.value||expenseReference(),title:eTitle.value.trim(),amount,date:eDate.value,cat:eCat.value,paymentMethod:ePayment.value,externalRef:eExternalRef.value.trim(),notes:eNotes.value.trim(),updatedAt:new Date().toISOString()};
+  const item={id:eId.value||crypto.randomUUID(),ref:eRef.value||expenseReference(),title:eTitle.value.trim(),amount,date:eDate.value,cat:eCat.value,paymentMethod:ePayment.value,fundingAccount:eFundingAccount.value,externalRef:eExternalRef.value.trim(),notes:eNotes.value.trim(),updatedAt:new Date().toISOString()};
   const i=db.expenses.findIndex(x=>x.id===item.id);
   const before=i>=0?safeClone(db.expenses[i]):null;
   if(i>=0){db.expenses[i]={...db.expenses[i],...item};addAudit('تعديل','مصروف',`${item.ref} — ${item.title}`,before,db.expenses[i])}else{const created={...item,createdAt:new Date().toISOString()};db.expenses.push(created);addAudit('إضافة','مصروف',`${item.ref} — ${item.title}`,null,created)}
@@ -2917,7 +2991,7 @@ function renderExpenses(){
   if(typeof financePeriod==='undefined')return;
   const period=financePeriod.value||'month', cat=financeCategory.value||'', payment=financePayment.value||'';
   const activeBookings=db.bookings.filter(b=>b.recordType!=='family'&&!['ملغي','مؤجل'].includes(b.status)&&financeDateMatch(b.date,period));
-  const filteredExpenses=db.expenses.filter(e=>financeDateMatch(e.date,period)&&(!cat||e.cat===cat)&&(!payment||e.paymentMethod===payment));
+  const filteredExpenses=db.expenses.filter(e=>financeDateMatch(e.date,period)&&(!cat||(e.cat==='مياه'?'ماء':e.cat)===cat)&&(!payment||e.paymentMethod===payment));
   const allPeriodExpenses=db.expenses.filter(e=>financeDateMatch(e.date,period));
   const cashCollected=window.ResortAccountCore?.customerCashCollected(db,date=>financeDateMatch(date,period))??activeBookings.reduce((sum,b)=>sum+getCashReceived(b),0);
   const revenue=activeBookings.reduce((sum,b)=>sum+getPaidAmount(b),0);
@@ -2946,6 +3020,7 @@ function renderExpenses(){
     return `<div class="item ${received?'commission-received':'commission-pending'}"><div><h4>${escapeHtml(b.name)} <span class="small">#${escapeHtml(b.code)}</span></h4><div class="meta">${escapeHtml(b.date)} • ${escapeHtml(b.type||'يومي')} • ${s.days} ${s.days===1?'يوم':'أيام'}<br>${escapeHtml(details)}${status==='earned'||status==='received'?`<br>استحقت: ${formatDateTime(s.earnedAt)}${s.receivedAt?` • استلمت: ${formatDateTime(s.receivedAt)}`:''}`:''}</div><div class="commission-status ${statusClassName}">${statusLabel}</div></div><div style="text-align:left"><b>${money(managerCommissionAmount(b))}</b><div class="table-actions" style="margin-top:8px">${status==='received'?`<button class="secondary small" onclick="undoCommissionReceived('${b.id}')">تراجع عن الاستلام</button>`:status==='earned'?`<span class="help-action"><button class="primary small" onclick="confirmCommissionReceived('${b.id}')">تأكيد استلام العمولة</button>${helpIcon('receiveCommission')}</span><button class="secondary small" onclick="markCommissionReceivedBeforeSystem('${b.id}')">مستلمة سابقًا</button>`:''}</div></div></div>`;
   }).join('')||'<div class="empty">لا توجد عمولات في الفترة المختارة</div>';
   renderFinanceChart();
+  window.renderBankReconciliation?.();
 }
 async function confirmCommissionReceived(bookingId){
   const b=db.bookings.find(x=>x.id===bookingId);if(!b||commissionStatus(b)!=='earned')return;
@@ -3669,7 +3744,11 @@ async function createRequiredRestoreSafetyBackup(note){
 }
 async function commitRestoredDataToSupabase(candidate){
   if(!currentUser)throw new Error('انتهت جلسة الدخول. سجّل الدخول ثم أعد المحاولة.');
-  const next=normalizeDB(candidate),expectedHash=await dataStateHash(next);
+  const next=normalizeDB(candidate);
+  if(db.bankReconciliation?.events?.length){
+    next.bankReconciliation=window.BankReconciliationCore.mergeHistory(db.bankReconciliation,next.bankReconciliation);
+  }
+  const expectedHash=await dataStateHash(next);
   try{
     const confirmed=await queueCoreWrite(()=>writeCoreSnapshot(next));
     if(confirmed.hash!==expectedHash)throw new Error('لم تتطابق البيانات المقروءة من Supabase مع بيانات الاستعادة.');
@@ -3792,7 +3871,7 @@ function renderAuditLog(){
 function exportAuditLog(){download(`Adwaa-audit-log-${isoToday()}.json`,JSON.stringify(db.auditLog||[],null,2),'application/json')}
 function exportCSV(){let rows=[['رقم الحجز','العميل','الجوال','التاريخ','النوع','المدفوع','الإجمالي','المتبقي','الحالة','ملاحظات'],...db.bookings.map(b=>[b.code,b.name,b.phone,b.date,b.type,getPaidAmount(b),b.total,getRemainingAmount(b),b.status,b.notes])];let csv='\ufeff'+rows.map(r=>r.map(v=>`"${String(v??'').replaceAll('"','""')}"`).join(',')).join('\n');download(`bookings-${isoToday()}.csv`,csv,'text/csv;charset=utf-8')}
 function download(name,content,type){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([content],{type}));a.href=url;a.download=name;a.rel='noopener';document.body.appendChild(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(url)},1500)}
-async function resetAll(){if(!confirm('سيتم مسح كل الحجوزات والمصروفات والسلف وحركات رصيد المنتجع من جميع الأجهزة. سيُنشئ النظام نسخة أمان أولًا. هل أنت متأكد؟'))return;await createBackup('قبل المسح',{downloadFile:true,silent:true,note:'نسخة أمان قبل مسح جميع البيانات'});const history=[...(db.backupHistory||[])],audit=[...(db.auditLog||[])];db={bookings:[],expenses:[],cleaningTasks:[],notifications:[],customerNotes:{},customerCredits:[],accountingNotes:[],resortAccount:{calibration:null,financialRepairVersion:0,manualMovements:[]},backupHistory:history,auditLog:audit,settings:{waNumber:'',welcomeMsgDaily:DEFAULT_WELCOME_DAILY,welcomeMsgStay:DEFAULT_WELCOME_STAY,resortStatus:'ready',resortStatusUpdated:'',calendarMode:'both'},seq:1};addAudit('مسح','جميع البيانات','تم مسح الحجوزات والمصروفات والسلف وحركات الرصيد بعد إنشاء نسخة أمان');await persist();alert('تم مسح البيانات من جميع الأجهزة')}
+async function resetAll(){if(db.bankReconciliation?.events?.length){alert('يوجد سجل مطابقة مالي محفوظ. راجع مسؤول النظام قبل مسح جميع البيانات.');return}if(!confirm('سيتم مسح كل الحجوزات والمصروفات والسلف وحركات رصيد المنتجع من جميع الأجهزة. سيُنشئ النظام نسخة أمان أولًا. هل أنت متأكد؟'))return;await createBackup('قبل المسح',{downloadFile:true,silent:true,note:'نسخة أمان قبل مسح جميع البيانات'});const history=[...(db.backupHistory||[])],audit=[...(db.auditLog||[])];db={bookings:[],expenses:[],cleaningTasks:[],notifications:[],customerNotes:{},customerCredits:[],accountingNotes:[],resortAccount:{calibration:null,financialRepairVersion:0,manualMovements:[]},backupHistory:history,auditLog:audit,settings:{waNumber:'',welcomeMsgDaily:DEFAULT_WELCOME_DAILY,welcomeMsgStay:DEFAULT_WELCOME_STAY,resortStatus:'ready',resortStatusUpdated:'',calendarMode:'both'},seq:1};addAudit('مسح','جميع البيانات','تم مسح الحجوزات والمصروفات والسلف وحركات الرصيد بعد إنشاء نسخة أمان');await persist();alert('تم مسح البيانات من جميع الأجهزة')}
 function escapeHtml(s){return String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]))}
 function startVoice(){let SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){alert('الإدخال الصوتي غير مدعوم في هذا المتصفح. استخدم Chrome أو Safari الحديث.');return}let r=new SR();r.lang='ar-SA';r.interimResults=false;r.onresult=e=>parseVoice(e.results[0][0].transcript);r.onerror=()=>alert('تعذر التقاط الصوت');r.start();voiceHint.textContent='جاري الاستماع...'}
 function parseVoice(t){voiceHint.textContent='تم سماع: '+t;let paid=t.match(/(?:عربون|دفع|مدفوع)\s*(\d+)/),total=t.match(/(?:الإجمالي|اجمالي|المبلغ)\s*(\d+)/),phone=t.match(/05\d{8}/),day=t.match(/(?:يوم|بتاريخ)\s*(\d{1,2})\s*(?:\/|-|\s)\s*(\d{1,2})?/);let name=t.split(/يوم|بتاريخ|عربون|دفع|مدفوع|الإجمالي|اجمالي|المبلغ/)[0].replace(/سجل|حجز|جديد|للعميل/g,'').trim();if(name)bName.value=name;if(paid)bPaid.value=paid[1];if(total)bTotal.value=total[1];if(phone)bPhone.value=phone[0];if(/مبيت/.test(t)){bType.value='مبيت';const dm=t.match(/(\d+)\s*(?:يوم|أيام)/);if(dm)bStayDays.value=dm[1];updateStayFields();}if(day){let y=new Date().getFullYear(),m=day[2]?Number(day[2]):new Date().getMonth()+1,d=Number(day[1]);bDate.value=`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`}}
@@ -4138,7 +4217,7 @@ document.addEventListener('DOMContentLoaded',()=>{renderHelpIcons();applyHelpVis
 <script src="customer-special-request-reminders.js?v=20260829-3"></script>
 <script src="portal-admin.js"></script>
 <script src="portal-final-admin.js?v=20261207-2"></script>
-<script src="admin-workspace.js?v=20261028-1"></script>
+<script src="admin-workspace.js?v=20261209-bank-1"></script>
 <script src="commission-visibility-policy.js?v=20260928-1"></script>
 <footer aria-label="روابط الموقع" style="clear:both;text-align:center;padding:24px 16px"><a href="privacy/">سياسة الخصوصية</a></footer>
 <script src="native-resort-ui.js?v=20261207-3"></script>
