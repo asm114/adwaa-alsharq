@@ -9,7 +9,7 @@ test('app state preserves the resort account and loads the cash ledger core',asy
   const html=await read('index.html');
   assert.match(html,/resortAccount:\{calibration:null,financialRepairVersion:0,manualMovements:\[\]\}/);
   assert.match(html,/ResortAccountCore\?\.normalizeAccount\(x\.resortAccount\)/);
-  assert.match(html,/resort-account-core\.js\?v=20261209-bank-1/);
+  assert.match(html,/resort-account-core\.js\?v=20261209-bank-2/);
 });
 
 test('expense form uses six approved categories and preserves historical categories',async()=>{

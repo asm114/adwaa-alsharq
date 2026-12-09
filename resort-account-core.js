@@ -186,7 +186,7 @@ function buildMovements(state){
     if(principal>0)rows.push(movement({
       id:'advance:'+text(note.id),kind:'personal_advance',source:'سلفة/ذمة',
       label:note.title||'سلفة من حساب المنتجع',amount:-principal,date:note.date,
-      at:note.createdAt||note.date,sourceId:note.id,effectiveDate:text(note.date),updatedAt:note.updatedAt
+      at:note.createdAt||note.date,sourceId:note.id,effectiveDate:text(note.date),account:note.fundingAccount,updatedAt:note.updatedAt
     }));
     for(const payment of arr(note?.payments)){
       const amount=num(payment?.amount);if(!amount)continue;

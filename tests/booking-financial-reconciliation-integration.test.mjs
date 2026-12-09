@@ -9,7 +9,7 @@ test('production app loads guarded booking reconciliation and persists its marke
   const html=await read('index.html');
   const account=await read('resort-account-core.js');
   assert.match(html,/booking-financial-reconciliation\.js\?v=20260922-1/);
-  assert.match(html,/resort-account-core\.js\?v=20261209-bank-1/);
+  assert.match(html,/resort-account-core\.js\?v=20261209-bank-2/);
   assert.match(account,/bookingReconciliationVersion/);
   assert.match(account,/bookingReconciliationIssues/);
 });
