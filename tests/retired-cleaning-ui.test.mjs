@@ -25,5 +25,5 @@ test('الرئيسية تزيل بطاقة تنظيف مطلوب حتى لو أ�
 
 test('تحميل تحسينات الرئيسية يستخدم نسخة كاش جديدة',async()=>{
   const js=await read('subscription-booking-type.js');
-  assert.match(js,/home-dashboard-polish\.js\?v=20260819-3/);
+  assert.match(js,/home-dashboard-polish\.js\?v=20261209-1/);
 });
