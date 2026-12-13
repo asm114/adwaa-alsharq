@@ -1,4 +1,4 @@
-name: Recover existing encrypted captures and verify restore
+name: Diagnose and restore existing Core capture only
 # Reviewer approval is bound to this exact push SHA. Fixed operation only.
 # No schedule, retention, folder creation, merge or deployment.
 # Restore only the NEW groups exported by 40378660548; original three-part
@@ -28,8 +28,6 @@ jobs:
         include:
           - target: core
             secret_prefix: CORE
-          - target: portal
-            secret_prefix: PORTAL
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -66,6 +64,7 @@ jobs:
       - name: Recover existing captures only; no source export
         env:
           BACKUP_TARGET: ${{ matrix.target }}
+          BACKUP_INSPECTION_ROLE: ${{ secrets[format('BACKUP_{0}_PGUSER', matrix.secret_prefix)] }}
           BACKUP_ENCRYPTION_KEY: ${{ secrets[format('BACKUP_{0}_ENCRYPTION_KEY', matrix.secret_prefix)] }}
           BACKUP_STORAGE_PROVIDER: drive
           BACKUP_DRIVE_CLIENT_ID: ${{ secrets.BACKUP_DRIVE_CLIENT_ID }}

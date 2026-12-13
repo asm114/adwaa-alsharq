@@ -32,7 +32,10 @@ def main():
                               **{k:v for k,v in result.items() if k in fields}}))
         return 0
     except DriveError as error:code=safe_diagnostic(error)
-    except (engine.SourceError,engine.EncryptionKeyError,engine.RestoreError) as error:code=error.code
+    except (engine.SourceError,engine.EncryptionKeyError,engine.RestoreError) as error:
+        code=error.code
+        if isinstance(error,engine.RestoreError) and hasattr(error,'postgres_diagnostics'):
+            print(json.dumps({'code':code,'target':TARGET,'postgres_diagnostics':error.postgres_diagnostics}),file=sys.stderr)
     except engine.GateError as error:
         text=str(error)
         code=text if text in ('BACKUP_HEALTH_STALE','BACKUP_HEALTH_CHECKSUM_MISMATCH') else 'BACKUP_OPERATION_FAILED'

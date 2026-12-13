@@ -401,7 +401,7 @@ def isolated_restore(directory,manifest):
     reader_user=next((n for n in ['postgres','supabase_admin'] if n in eligible),None)
     if reader_user is None:raise RestoreError('RESTORE_SUPERUSER_VERIFIER_UNAVAILABLE')
     name='adwaa-backup-restore-'+uuid.uuid4().hex[:12]
-    docker(['run','--rm','-d','--network','none','--memory','4g','--cpus','2','--pids-limit','256','--tmpfs','/var/lib/postgresql/data:rw,noexec,nosuid,size=4g','--tmpfs','/tmp:rw,noexec,nosuid,size=4g','-e','POSTGRES_HOST_AUTH_METHOD=trust','-e','POSTGRES_USER='+reader_user,'-e','POSTGRES_DB=postgres','--name',name,image])
+    docker(['run','--rm','-d','--log-driver','none','--network','none','--memory','4g','--cpus','2','--pids-limit','256','--tmpfs','/var/lib/postgresql/data:rw,noexec,nosuid,size=4g','--tmpfs','/tmp:rw,noexec,nosuid,size=4g','-e','POSTGRES_HOST_AUTH_METHOD=trust','-e','POSTGRES_USER='+reader_user,'-e','POSTGRES_DB=postgres','--name',name,image,'-c','log_error_verbosity=verbose','-c','logging_collector=on','-c','log_directory=/tmp/pg-diagnostics','-c','log_filename=restore.log'])
     try:
         for _ in range(120):
             ready=subprocess.run(['docker','--host=unix:///var/run/docker.sock','exec',name,'pg_isready','-h','127.0.0.1','-U',reader_user],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
@@ -420,8 +420,15 @@ def isolated_restore(directory,manifest):
         roles_script="set -e; sed 's/^CREATE ROLE "+reader_user+";$/-- initdb already created bootstrap role/' /tmp/roles > /tmp/roles-restore; psql -h 127.0.0.1 -X -v ON_ERROR_STOP=1 -U "+reader_user+" -d postgres -f /tmp/roles-restore"
         try:docker(['exec',name,'sh','-c',roles_script])
         except subprocess.CalledProcessError:raise RestoreError('RESTORE_ROLES_FAILED') from None
-        try:docker(['exec',name,'pg_restore','-h','127.0.0.1','-U',reader_user,'--exit-on-error','-d','postgres','/tmp/database'])
-        except subprocess.CalledProcessError:raise RestoreError('RESTORE_DATABASE_FAILED') from None
+        try:docker(['exec',name,'pg_restore','--verbose','-h','127.0.0.1','-U',reader_user,'--exit-on-error','-d','postgres','/tmp/database'])
+        except subprocess.CalledProcessError as error:
+            from restore_diagnostics import summarize
+            server_log=b''
+            try:server_log=docker(['exec',name,'cat','/tmp/pg-diagnostics/restore.log']).stdout
+            except Exception:pass
+            failure=RestoreError('RESTORE_DATABASE_FAILED')
+            failure.postgres_diagnostics=summarize(error.stderr,server_log)
+            raise failure from None
         from restore_metadata import restore_extension_metadata,normalized_metadata,MetadataRestoreError
         try:extension_metadata=restore_extension_metadata(__import__('types').SimpleNamespace(application_schema_metadata=application_schema_metadata,quote=quote,stage_file=stage_file,docker=docker),name,verification,sql,reader_user)
         except MetadataRestoreError as error:
