@@ -536,8 +536,11 @@ def verify_storage_service(directory,manifest):
             with service() as sandbox:
                 report=restore(sandbox,stream,verification,{})
         require(report.get('storage_service_restore_verified') is True,'Storage service verification absent')
-    except ApiRestoreError:
-        raise RestoreError('RESTORE_STORAGE_SERVICE_FAILED') from None
+    except ApiRestoreError as error:
+        failure=RestoreError('RESTORE_STORAGE_SERVICE_FAILED')
+        # Library codes are fixed identifiers, never HTTP bodies or object names.
+        failure.storage_service_diagnostic=error.code
+        raise failure from None
     except Exception:
         raise RestoreError('RESTORE_STORAGE_SERVICE_FAILED') from None
     return {'storage_service_restore_verified':True,

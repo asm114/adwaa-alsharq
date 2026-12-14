@@ -53,8 +53,21 @@ class Sandbox:
         try:response=self.session.request(method,self.base+suffix,allow_redirects=False,timeout=(15,120),**kwargs)
         except requests.RequestException:raise ApiRestoreError('API_RESTORE_TRANSPORT_FAILED') from None
         if response.status_code not in (200,201):
-            status=response.status_code;response.close()
-            code='API_RESTORE_CONFLICT_NO_RETRY' if status==409 else 'API_RESTORE_AUTH_REJECTED' if status in (401,403) else 'API_RESTORE_HTTP_FAILED'
+            status=response.status_code
+            code='API_RESTORE_CONFLICT_NO_RETRY' if status==409 else 'API_RESTORE_AUTH_REJECTED' if status in (401,403) else 'API_RESTORE_HTTP_'+str(status) if 400<=status<=599 else 'API_RESTORE_HTTP_FAILED'
+            # Only fixed service error identifiers may leave the HTTP boundary.
+            # Messages can contain object names; never include them in errors.
+            allowed={'InvalidKey':'API_RESTORE_INVALID_OBJECT_KEY',
+                     'InvalidBucketName':'API_RESTORE_INVALID_BUCKET_NAME',
+                     'InvalidMimeType':'API_RESTORE_INVALID_MIME_TYPE',
+                     'EntityTooLarge':'API_RESTORE_OBJECT_TOO_LARGE'}
+            try:
+                raw=response.content
+                if len(raw)<=4096:
+                    detail=json.loads(raw)
+                    if isinstance(detail,dict):code=allowed.get(detail.get('error'),code)
+            except (ValueError,AttributeError,TypeError):pass
+            finally:response.close()
             raise ApiRestoreError(code)
         return response
 

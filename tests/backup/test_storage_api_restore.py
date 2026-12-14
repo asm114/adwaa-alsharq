@@ -11,7 +11,7 @@ REF='abcdefghijklmnopqrst'
 class Response:
     def __init__(self,value,status=200):
         self.data=value if isinstance(value,bytes) else json.dumps(value).encode()
-        self.raw=io.BytesIO(self.data);self.status_code=status
+        self.raw=io.BytesIO(self.data);self.status_code=status;self.content=self.data
     def __enter__(self):return self
     def __exit__(self,*args):self.close()
     def close(self):pass
@@ -64,6 +64,15 @@ def fixture():
         {'id':'bucket-two','public':False},{'id':'empty-bucket','public':False}],'objects':objects}}
 
 class StorageApiRestoreTests(unittest.TestCase):
+    def test_http_diagnostics_allow_only_fixed_identifiers(self):
+        for detail,expected in [({'error':'InvalidKey','message':'private-customer-object-name'},'API_RESTORE_INVALID_OBJECT_KEY'),
+                ({'error':'private-customer-object-name'},'API_RESTORE_HTTP_400')]:
+            session=Session()
+            with patch.object(session,'request',return_value=Response(detail,400)):
+                with self.assertRaises(a.ApiRestoreError) as caught:self.sandbox(session).request('GET','bucket')
+            self.assertEqual(caught.exception.code,expected)
+            self.assertNotIn('private-customer',str(caught.exception))
+
     def test_cleanup_error_cannot_retain_a_success_report_or_expose_exception(self):
         import storage_api_check as check
         from contextlib import redirect_stdout

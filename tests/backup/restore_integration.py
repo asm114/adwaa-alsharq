@@ -93,12 +93,25 @@ try:
     sql('CREATE ROLE "PUBLIC" NOLOGIN;')
     named_public_acl=sql('SELECT ARRAY['+literal('"PUBLIC"=r/'+source_user)+'::aclitem]::text').decode().strip()
     assert parse_acl('{=r/'+source_user+'}')!=parse_acl(named_public_acl)
+    if os.environ.get('BACKUP_TEST_EXPECT_DATABASE_FAILURE')=='true':
+        # A COPY-time failure in the disposable restore proves that the real
+        # PostgreSQL server log is summarized without publishing RAISE text.
+        sql("""CREATE FUNCTION public.synthetic_restore_guard() RETURNS boolean
+        LANGUAGE plpgsql AS $$ BEGIN
+          IF current_setting('adwaa.synthetic_source',true) IS DISTINCT FROM 'allowed' THEN
+            RAISE EXCEPTION 'synthetic-sensitive-detail-must-not-escape' USING ERRCODE='P0001';
+          END IF;
+          RETURN true;
+        END $$;
+        CREATE TABLE public.synthetic_restore_failure(id integer CHECK (public.synthetic_restore_guard()));
+        SET adwaa.synthetic_source='allowed'; INSERT INTO public.synthetic_restore_failure VALUES(1);""")
     conn=FixtureConnection();verification=b.snapshot(conn)
     expected={('public',n) for n in ['app_state','reservations','payments','expenses','maintenance','commissions','customers','subscriptions','installments','empty_history']}|{('private_finance','ledger')}
     expected|={('storage','buckets'),('storage','objects')}
     expected|={(n,'sample') for n in ['Z_order','a_order','a_order_more']}
     if b.PROJECT=='ztqqdjryvecscidxxbfe':expected|={('public',t) for t in ['customer_portal_resort_info','customer_portal_unavailable_periods','customer_portal_admins']}
     if os.environ.get('BACKUP_TEST_RESTORE_IMAGE'):expected.add(('vault','secrets'))
+    if os.environ.get('BACKUP_TEST_EXPECT_DATABASE_FAILURE')=='true':expected.add(('public','synthetic_restore_failure'))
     assert {(t['schema'],t['name']) for t in verification['tables']}==expected
     assert next(t['rows'] for t in verification['tables'] if t['name']=='empty_history')==0
     assert sql('SELECT sum(amount) FROM payments').strip()==b'1400'
@@ -134,6 +147,19 @@ try:
         for part in b.FULL_PARTS:Path(d,part+'.enc').unlink()
         with patch.object(drive_store,'MediaIoBaseDownload',Download):b.fetch_committed(store,FOLDER,EMAIL,manifest,d)
         assert service.payloads['legacy']==b'previous JSON' and service.deleted==[]
+        if os.environ.get('BACKUP_TEST_EXPECT_DATABASE_FAILURE')=='true':
+            try:b.isolated_restore(d,manifest)
+            except b.RestoreError as error:
+                assert error.code=='RESTORE_DATABASE_FAILED'
+                facts=error.postgres_diagnostics
+                assert 'P0001' in facts['sqlstates']
+                assert facts['archive_entry']['kind']=='TABLE DATA'
+                assert 'synthetic-sensitive-detail' not in json.dumps(facts)
+                assert 'synthetic_restore_failure' not in json.dumps(facts)
+                print(json.dumps({'synthetic_database_failure_rejected':True,
+                    'sqlstate_and_toc_verified':True,'diagnostics_redacted':True,'production_access':False}))
+                raise SystemExit(0)
+            raise AssertionError('Restore-time database failure was incorrectly accepted')
         if os.environ.get('BACKUP_TEST_EXPECT_MEMBERSHIP_MISMATCH')=='true':
             try:b.isolated_restore(d,manifest)
             except b.RestoreError as error:
@@ -155,7 +181,11 @@ try:
                 print(json.dumps({'synthetic_schema_mismatch_rejected':True,'diagnostics_redacted':True,'production_access':False}))
                 raise SystemExit(0)
             raise AssertionError('Changed schema owner was incorrectly accepted')
-        result=b.isolated_restore(d,manifest);assert result['restore_verified'] is True
+        try:result=b.isolated_restore(d,manifest)
+        except b.RestoreError as error:
+            print(json.dumps({'code':error.code,'storage_service_diagnostic':getattr(error,'storage_service_diagnostic',None)}))
+            raise
+        assert result['restore_verified'] is True
         assert result['schema_acls_restored']==2
         assert result['relation_acls_restored']==(1 if b.PROJECT=='ztqqdjryvecscidxxbfe' else 0)
         assert sum(len(row['missing_grants_replayed']) for row in result['schema_acl_restore_diagnostics'])==3
