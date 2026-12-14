@@ -73,6 +73,11 @@ jobs:
           "$RUNNER_TEMP/backup-tests/bin/python" tests/backup/restore_integration.py
           BACKUP_TEST_EXPECT_SCHEMA_MISMATCH=true "$RUNNER_TEMP/backup-tests/bin/python" tests/backup/restore_integration.py
           BACKUP_TEST_EXPECT_MEMBERSHIP_MISMATCH=true "$RUNNER_TEMP/backup-tests/bin/python" tests/backup/restore_integration.py
+      - name: Require the official Storage service during an encrypted Portal fixture restore
+        if: matrix.target == 'portal'
+        env:
+          BACKUP_VERIFY_STORAGE_SERVICE: 'true'
+        run: '"$RUNNER_TEMP/backup-tests/bin/python" tests/backup/restore_integration.py'
       - if: always()
         run: |
           docker ps -aq --filter 'name=adwaa-backup-source-' --filter 'name=adwaa-backup-restore-' | xargs -r docker rm -f

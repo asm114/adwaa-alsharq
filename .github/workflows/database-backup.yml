@@ -2,6 +2,12 @@ name: Encrypted PostgreSQL backup (manual approval only)
 on:
   workflow_dispatch:
     inputs:
+      target:
+        description: Backup target; select core to preserve the existing Portal capture
+        type: choice
+        options: [both, core, portal]
+        default: both
+        required: true
       operation:
         description: Preflight, new backup plus restore, or restore latest backup
         type: choice
@@ -19,12 +25,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - target: core
-            secret_prefix: CORE
-          - target: portal
-            secret_prefix: PORTAL
+      matrix: ${{ fromJSON(inputs.target == 'core' && '{"include":[{"target":"core","secret_prefix":"CORE"}]}' || inputs.target == 'portal' && '{"include":[{"target":"portal","secret_prefix":"PORTAL"}]}' || '{"include":[{"target":"core","secret_prefix":"CORE"},{"target":"portal","secret_prefix":"PORTAL"}]}') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     environment: production-backup
@@ -49,6 +50,7 @@ jobs:
         env:
           BACKUP_MODE: ${{ inputs.operation }}
           BACKUP_TARGET: ${{ matrix.target }}
+          BACKUP_VERIFY_STORAGE_SERVICE: ${{ matrix.target == 'portal' && 'true' || 'false' }}
           BACKUP_CONFIRMED_PROJECT_REF: ${{ vars[format('BACKUP_{0}_CONFIRMED_PROJECT_REF', matrix.secret_prefix)] }}
           BACKUP_STORAGE_API_KEY: ${{ secrets[format('BACKUP_{0}_STORAGE_API_KEY', matrix.secret_prefix)] }}
           PGHOST: ${{ secrets[format('BACKUP_{0}_PGHOST', matrix.secret_prefix)] }}

@@ -27,12 +27,17 @@ def main():
         if isinstance(result,dict):
             fields={'backup_id','project','restore_verified','tables_verified','rows_verified',
                     'sequences_verified','storage_objects_verified','storage_buckets_verified',
-                    'storage_files_verified','storage_service_restore_verified','encrypted_files'}
+                    'storage_files_verified','storage_service_restore_verified','storage_service_target',
+                    'storage_service_objects_verified','storage_service_bytes_verified',
+                    'hosted_supabase_restore_verified','encrypted_files'}
             print(json.dumps({'code':'BACKUP_OPERATION_VERIFIED','target':TARGET,
                               **{k:v for k,v in result.items() if k in fields}}))
         return 0
     except DriveError as error:code=safe_diagnostic(error)
-    except (engine.SourceError,engine.EncryptionKeyError,engine.RestoreError) as error:code=error.code
+    except (engine.SourceError,engine.EncryptionKeyError,engine.RestoreError) as error:
+        code=error.code
+        if isinstance(error,engine.RestoreError) and hasattr(error,'postgres_diagnostics'):
+            print(json.dumps({'code':code,'target':TARGET,'postgres_diagnostics':error.postgres_diagnostics}),file=sys.stderr)
     except engine.GateError as error:
         text=str(error)
         code=text if text in ('BACKUP_HEALTH_STALE','BACKUP_HEALTH_CHECKSUM_MISMATCH') else 'BACKUP_OPERATION_FAILED'
