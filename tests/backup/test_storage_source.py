@@ -1,5 +1,5 @@
 """Synthetic objects and HTTP doubles only; never customer data or live APIs."""
-import copy,io,json,os,tempfile,unittest,sys,subprocess
+import copy,io,json,os,tempfile,unittest,sys,subprocess,re
 from pathlib import Path
 from unittest.mock import patch,MagicMock
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'tools/backup'))
@@ -125,7 +125,18 @@ class StorageTests(unittest.TestCase):
     def test_workflows_cover_both_projects_without_enabling_schedule(self):
         root=Path(__file__).resolve().parents[2]
         text=(root/'.github/workflows/database-backup.yml').read_text()
-        self.assertIn('target: core',text);self.assertIn('target: portal',text);self.assertIn('BACKUP_{0}_STORAGE_API_KEY',text)
+        if 'matrix: ${{ fromJSON(' in text:
+            matrices=[json.loads(value)['include'] for value in re.findall(r"'(\{\"include\":.*?\})'",text)]
+            self.assertEqual(matrices,[[{'target':'core','secret_prefix':'CORE'}],
+                [{'target':'portal','secret_prefix':'PORTAL'}],
+                [{'target':'core','secret_prefix':'CORE'},{'target':'portal','secret_prefix':'PORTAL'}]])
+            self.assertIn("inputs.target == 'core'",text)
+            self.assertIn("inputs.target == 'portal'",text)
+            self.assertIn('options: [both, core, portal]',text)
+            self.assertIn("BACKUP_VERIFY_STORAGE_SERVICE: ${{ matrix.target == 'portal' && 'true' || 'false' }}",text)
+        else:
+            self.assertIn('target: core',text);self.assertIn('target: portal',text)
+        self.assertIn('BACKUP_{0}_STORAGE_API_KEY',text)
         self.assertNotIn('schedule:',text);self.assertIn("BACKUP_DRIVE_RETENTION_APPROVED: 'false'",text)
         for forbidden in ['upload-artifact','pull_request_target']:self.assertNotIn(forbidden,text)
 if __name__=='__main__':unittest.main()

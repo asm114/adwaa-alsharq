@@ -33,7 +33,7 @@ from source_diagnostics import GateError, SourceError, need as source_need, vali
 
 class RestoreError(GateError):
     def __init__(self,code):
-        self.code=code if code in {'RESTORE_GRANT_CHAIN_UNRESOLVED','RESTORE_METADATA_PERMISSION_DENIED','RESTORE_METADATA_REPLAY_FAILED','RESTORE_ACL_PARSE_FAILED','RESTORE_EXTENSION_METADATA_FAILED','RESTORE_ROLES_FAILED','RESTORE_DATABASE_FAILED','RESTORE_SUPERUSER_VERIFIER_UNAVAILABLE','RESTORE_STAGING_PROCESS_FAILED','RESTORE_STAGING_TIMEOUT','RESTORE_STAGING_TRANSPORT_FAILED','RESTORE_SCHEMA_MISMATCH','RESTORE_CATALOG_MISMATCH','RESTORE_POLICIES_MISMATCH','RESTORE_ROLES_MISMATCH','RESTORE_MEMBERSHIPS_MISMATCH','RESTORE_INSPECTION_ROLE_INVALID','RESTORE_METADATA_QUERY_FAILED'} else 'RESTORE_FAILED'
+        self.code=code if code in {'RESTORE_STORAGE_SERVICE_FAILED','RESTORE_GRANT_CHAIN_UNRESOLVED','RESTORE_METADATA_PERMISSION_DENIED','RESTORE_METADATA_REPLAY_FAILED','RESTORE_ACL_PARSE_FAILED','RESTORE_EXTENSION_METADATA_FAILED','RESTORE_ROLES_FAILED','RESTORE_DATABASE_FAILED','RESTORE_SUPERUSER_VERIFIER_UNAVAILABLE','RESTORE_STAGING_PROCESS_FAILED','RESTORE_STAGING_TIMEOUT','RESTORE_STAGING_TRANSPORT_FAILED','RESTORE_SCHEMA_MISMATCH','RESTORE_CATALOG_MISMATCH','RESTORE_POLICIES_MISMATCH','RESTORE_ROLES_MISMATCH','RESTORE_MEMBERSHIPS_MISMATCH','RESTORE_INSPECTION_ROLE_INVALID','RESTORE_METADATA_QUERY_FAILED'} else 'RESTORE_FAILED'
         super().__init__(self.code)
 
 def require(condition,message):
@@ -72,7 +72,7 @@ class SealedWriter:
 
 def engine():
     from types import SimpleNamespace
-    return SimpleNamespace(SealedWriter=SealedWriter,source_connection=source_connection,docker=docker,stage_file=stage_file)
+    return SimpleNamespace(SealedWriter=SealedWriter,source_connection=source_connection,docker=docker,stage_file=stage_file,key=key,archive_parts=archive_parts,digest=digest,unseal=unseal)
 
 def seal(source,destination,secret,aad):
     with SealedWriter(destination,secret,aad) as out:
@@ -518,8 +518,33 @@ def isolated_restore(directory,manifest):
             from storage_source import restore
             require(verification.get('storage_files_included') is True,'Storage verification absent')
             storage_result=restore(engine(),name,verification['storage'])
+            if os.environ.get('BACKUP_VERIFY_STORAGE_SERVICE')=='true':
+                storage_result.update(verify_storage_service(directory,manifest))
         return {'restore_verified':True,'backup_id':backup_id,'project':PROJECT,'tables_verified':len(verification['tables']),'rows_verified':sum(t['rows'] for t in verification['tables']),'sequences_verified':len(verification['sequences']),'large_objects_verified':len(verification['large_objects']),'metadata_render_context':render_context,'acl_comparison':'postgresql_effective_grants',**extension_metadata,**storage_result}
     finally:docker(['rm','-f',name])
+
+def verify_storage_service(directory,manifest):
+    """Require an actual official API round-trip before publishing success.
+
+    Uses authenticated bytes in RAM and a disposable internal Docker service.
+    Never connects to a hosted project or exports source data.
+    """
+    from local_storage_service import service
+    from storage_api_restore import authenticated_archive,restore,ApiRestoreError
+    try:
+        with authenticated_archive(engine(),directory,manifest) as (stream,verification):
+            with service() as sandbox:
+                report=restore(sandbox,stream,verification,{})
+        require(report.get('storage_service_restore_verified') is True,'Storage service verification absent')
+    except ApiRestoreError:
+        raise RestoreError('RESTORE_STORAGE_SERVICE_FAILED') from None
+    except Exception:
+        raise RestoreError('RESTORE_STORAGE_SERVICE_FAILED') from None
+    return {'storage_service_restore_verified':True,
+            'storage_service_target':'official_isolated_docker',
+            'storage_service_objects_verified':report['objects_verified'],
+            'storage_service_bytes_verified':report['bytes_verified'],
+            'hosted_supabase_restore_verified':False}
 
 def fetch_committed(s3,bucket,owner,manifest,directory):
     backup_id=manifest.get('backup_id','')
@@ -619,7 +644,9 @@ def main():
         result=isolated_restore(directory,manifest)
         progress('restore_evidence_upload')
         s3.put_object(Bucket=bucket,Key=PREFIX+manifest['backup_id']+'/restore-ok.json',Body=json.dumps(result).encode(),ExpectedBucketOwner=owner,ContentType='application/json')
-        if result.get('storage_files_verified'):
+        if result.get('storage_service_restore_verified'):
+            print('Database, Storage bytes and official isolated Storage API restore verified.')
+        elif result.get('storage_files_verified'):
             print('Database and Storage byte restore verified in isolation; Supabase service reattachment remains unverified.')
         else:
             print('Legacy database-only restore verified; Storage was not included. No comprehensive success is certified.')

@@ -27,7 +27,9 @@ def main():
         if isinstance(result,dict):
             fields={'backup_id','project','restore_verified','tables_verified','rows_verified',
                     'sequences_verified','storage_objects_verified','storage_buckets_verified',
-                    'storage_files_verified','storage_service_restore_verified','encrypted_files'}
+                    'storage_files_verified','storage_service_restore_verified','storage_service_target',
+                    'storage_service_objects_verified','storage_service_bytes_verified',
+                    'hosted_supabase_restore_verified','encrypted_files'}
             print(json.dumps({'code':'BACKUP_OPERATION_VERIFIED','target':TARGET,
                               **{k:v for k,v in result.items() if k in fields}}))
         return 0

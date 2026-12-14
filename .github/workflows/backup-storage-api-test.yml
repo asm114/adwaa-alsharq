@@ -32,6 +32,8 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/storage-api-venv"
           "$RUNNER_TEMP/storage-api-venv/bin/pip" install -r tools/backup/requirements.txt
           "$RUNNER_TEMP/storage-api-venv/bin/python" -m unittest discover -s tests/backup -p 'test_*.py'
+      - name: Verify official service with synthetic objects before reading the archive
+        run: '"$RUNNER_TEMP/storage-api-venv/bin/python" tests/backup/storage_service_integration.py'
       - name: Restore existing authenticated Storage bytes into official isolated Docker service
         env:
           BACKUP_TARGET: portal
@@ -42,6 +44,7 @@ jobs:
           BACKUP_DRIVE_ACCOUNT: ${{ vars.BACKUP_DRIVE_ACCOUNT }}
           BACKUP_COST_APPROVED: ${{ vars.BACKUP_COST_APPROVED }}
           BACKUP_STORAGE_API_TEST_MODE: docker
+          BACKUP_STORAGE_API_USE_LATEST: 'true'
           BACKUP_STORAGE_API_RESTORE_APPROVED: 'true'
           BACKUP_DRIVE_RETENTION_APPROVED: 'false'
           BACKUP_SCHEDULE_APPROVED: 'false'
