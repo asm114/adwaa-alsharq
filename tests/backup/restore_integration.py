@@ -59,7 +59,11 @@ try:
         sql("CREATE TABLE customer_portal_resort_info(id text primary key);INSERT INTO customer_portal_resort_info VALUES('main');CREATE TABLE customer_portal_unavailable_periods(id text primary key);CREATE TABLE customer_portal_admins(id text primary key);")
     sql("CREATE SCHEMA storage;CREATE TABLE storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types jsonb);CREATE TABLE storage.objects(id text primary key,bucket_id text REFERENCES storage.buckets(id),name text,version text,updated_at text,metadata jsonb);")
     sql("INSERT INTO storage.buckets VALUES('private','private',false,null,null),('public','public',true,null,null),('empty-bucket','empty-bucket',false,null,null);")
-    object_data={('private','مرفق %.bin'):b'private synthetic content',('public','nested/empty'):b'',('public','large.bin'):b'invented object bytes'*100000}
+    # The byte-only fixture deliberately includes names unsupported by the
+    # official API. Keep that coverage; API round-trips use an accepted key.
+    # Unsupported keys are independently rejected by storage_service_integration.
+    fixture_path='fixture-file.bin' if os.environ.get('BACKUP_VERIFY_STORAGE_SERVICE')=='true' else 'مرفق %.bin'
+    object_data={('private',fixture_path):b'private synthetic content',('public','nested/empty'):b'',('public','large.bin'):b'invented object bytes'*100000}
     for i,((bucket,path),payload) in enumerate(object_data.items()):
         literal=lambda value:"'"+value.replace("'","''")+"'"
         sql("INSERT INTO storage.objects VALUES("+','.join(literal(x) for x in [str(i),bucket,path,'v1','2026-10-25T00:00:00Z',json.dumps({'size':len(payload)})])+"::jsonb);")
