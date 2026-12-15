@@ -24,7 +24,7 @@ class ManualApprovalTests(unittest.TestCase):
 
     def test_only_manual_main_backup_gets_implicit_approval(self):
         for flag in ('BACKUP_EXECUTION_APPROVED', 'BACKUP_RESTORE_APPROVED'):
-            expression = re.search(r'^          ' + flag + r': \$\{\{ (.+) \}\}$',
+            expression = re.search(r'^      ' + flag + r': \$\{\{ (.+) \}\}$',
                                    self.text, re.M).group(1)
             for event, ref, operation, approval in itertools.product(
                 ('workflow_dispatch', 'schedule', 'push', 'pull_request'),
@@ -52,6 +52,28 @@ class ManualApprovalTests(unittest.TestCase):
             self.assertIn(flag + ": 'false'", job)
         self.assertNotIn('schedule:', self.text)
         self.assertIn('options: [preflight, backup, restore, health]', self.text)
+
+    def test_both_targets_use_one_review_with_separate_credentials(self):
+        self.assertEqual(self.text.count('environment: production-backup'), 1)
+        self.assertNotIn('matrix.', self.text)
+        core = self.text.split('name: CORE backup operation', 1)[1].split('name: PORTAL backup operation', 1)[0]
+        portal = self.text.split('name: PORTAL backup operation', 1)[1].split('name: Remove isolated target', 1)[0]
+        for target, step, other in (('core', core, 'portal'), ('portal', portal, 'core')):
+            self.assertIn(f'BACKUP_TARGET: {target}', step)
+            self.assertIn('BACKUP_' + target.upper() + '_PGPASSWORD', step)
+            self.assertNotIn('BACKUP_' + other.upper() + '_', step)
+            expression = re.search(r'if: \$\{\{ (.+) \}\}', step).group(1)
+            expression = expression.replace('!cancelled()', 'not cancelled').replace('&&', ' and ').replace('||', ' or ')
+            for choice in ('core', 'portal', 'both', 'invalid'):
+                for cancelled_state, prepare in itertools.product((False, True), ('success','failure')):
+                    context = dict(inputs=SimpleNamespace(target=choice), cancelled=cancelled_state,
+                                   steps=SimpleNamespace(prepare=SimpleNamespace(outcome=prepare)))
+                    # Ordinary steps have an implicit success gate; the Portal
+                    # step explicitly continues if a selected Core backup failed.
+                    expected = choice in (target, 'both')
+                    if target == 'portal':
+                        expected = expected and not cancelled_state and prepare == 'success'
+                    self.assertEqual(bool(eval(expression, {'__builtins__': {}}, context)), expected)
 
 
 if __name__ == '__main__':

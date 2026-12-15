@@ -134,9 +134,16 @@ class StorageTests(unittest.TestCase):
             self.assertIn("inputs.target == 'portal'",text)
             self.assertIn('options: [both, core, portal]',text)
             self.assertIn("BACKUP_VERIFY_STORAGE_SERVICE: ${{ matrix.target == 'portal' && 'true' || 'false' }}",text)
+            self.assertIn('BACKUP_{0}_STORAGE_API_KEY',text)
+        elif 'BACKUP_TARGET: core' in text:
+            self.assertIn('BACKUP_TARGET: portal',text)
+            self.assertIn('options: [both, core, portal]',text)
+            self.assertIn('BACKUP_CORE_STORAGE_API_KEY',text)
+            self.assertIn('BACKUP_PORTAL_STORAGE_API_KEY',text)
+            self.assertIn("BACKUP_TARGET: portal\n          BACKUP_VERIFY_STORAGE_SERVICE: 'true'",text)
         else:
             self.assertIn('target: core',text);self.assertIn('target: portal',text)
-        self.assertIn('BACKUP_{0}_STORAGE_API_KEY',text)
+            self.assertIn('BACKUP_{0}_STORAGE_API_KEY',text)
         self.assertNotIn('schedule:',text);self.assertIn("BACKUP_DRIVE_RETENTION_APPROVED: 'false'",text)
         for forbidden in ['upload-artifact','pull_request_target']:self.assertNotIn(forbidden,text)
 if __name__=='__main__':unittest.main()
