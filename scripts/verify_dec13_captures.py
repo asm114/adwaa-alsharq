@@ -8,6 +8,7 @@ import tempfile
 import backup as engine
 from drive_store import DriveError, safe_diagnostic
 from targets import PROJECT, TARGET
+from runtime import configure
 
 CAPTURE_TIMES = {"core": "20261213T134152Z", "portal": "20261213T133646Z"}
 
@@ -45,6 +46,9 @@ def verify():
                    "CAPTURE_STORAGE_SCOPE_MISMATCH")
     root = Path(engine.env("RUNNER_TEMP")).resolve()
     engine.require(not root.is_relative_to(Path.cwd().resolve()), "CAPTURE_TEMP_LOCATION_INVALID")
+    # This repository intentionally uses reviewed folder/capacity defaults:
+    # the protected environment doesn't define per-target Drive variables.
+    configure()
     store, folder, owner = engine.storage()
     timestamp = CAPTURE_TIMES[TARGET]
     manifest = select_manifest(store, folder, owner, timestamp)
