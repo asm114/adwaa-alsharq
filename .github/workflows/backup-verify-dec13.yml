@@ -1,0 +1,92 @@
+name: Verify December 13 backup restores (Core and Portal)
+# A single reviewed environment job; no source credentials, upload, deletion or deployment.
+on:
+  push:
+    branches: [ops/encrypted-daily-backup-20261024]
+    paths:
+      - .github/workflows/backup-verify-dec13.yml
+      - scripts/verify_dec13_captures.py
+permissions:
+  contents: read
+concurrency:
+  group: production-backup-recover-existing
+  cancel-in-progress: false
+jobs:
+  verify-saved-archives:
+    if: >-
+      github.event_name == 'push' &&
+      github.repository == 'asm114/adwaa-alsharq' &&
+      github.ref == 'refs/heads/ops/encrypted-daily-backup-20261024' &&
+      github.event.after == github.sha
+    environment: production-backup
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      REVIEWED_CORE_SHA: f08c41325e96c63c10319a4d409066356b1c175e
+      BACKUP_STORAGE_PROVIDER: drive
+      BACKUP_SCHEDULE_APPROVED: 'false'
+      BACKUP_DRIVE_RETENTION_APPROVED: 'false'
+      BACKUP_EXECUTION_APPROVED: 'true'
+      BACKUP_RESTORE_APPROVED: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.REVIEWED_CORE_SHA }}
+          path: reviewed
+          persist-credentials: false
+      - name: Build the reviewed immutable restore image
+        id: build
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C reviewed rev-parse HEAD)" = "$REVIEWED_CORE_SHA"
+          python3 -m venv "$RUNNER_TEMP/adwaa-verify-venv"
+          "$RUNNER_TEMP/adwaa-verify-venv/bin/pip" install -r reviewed/tools/backup/requirements.txt
+          docker build -f reviewed/tools/backup/restore-image.Dockerfile -t adwaa-dec13-restore:tested reviewed/tools/backup
+          image=$(docker image inspect adwaa-dec13-restore:tested --format '{{.Id}}')
+          [[ "$image" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "BACKUP_RESTORE_IMAGE=$image" >> "$GITHUB_ENV"
+      - name: Validate the existing encrypted Core archive
+        env:
+          BACKUP_TARGET: core
+          BACKUP_VERIFY_STORAGE_SERVICE: 'false'
+          BACKUP_INSPECTION_ROLE: ${{ secrets.BACKUP_CORE_PGUSER }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_CORE_ENCRYPTION_KEY }}
+          BACKUP_DRIVE_CLIENT_ID: ${{ secrets.BACKUP_DRIVE_CLIENT_ID }}
+          BACKUP_DRIVE_CLIENT_SECRET: ${{ secrets.BACKUP_DRIVE_CLIENT_SECRET }}
+          BACKUP_DRIVE_REFRESH_TOKEN: ${{ secrets.BACKUP_DRIVE_REFRESH_TOKEN }}
+          BACKUP_DRIVE_ACCOUNT: ${{ vars.BACKUP_DRIVE_ACCOUNT }}
+          BACKUP_DRIVE_FOLDER_ID: ${{ vars.BACKUP_CORE_DRIVE_FOLDER_ID }}
+          BACKUP_DRIVE_ESTIMATED_DAILY_BYTES: ${{ vars.BACKUP_CORE_DRIVE_ESTIMATED_DAILY_BYTES }}
+          BACKUP_COST_APPROVED: ${{ vars.BACKUP_COST_APPROVED }}
+        run: |
+          set -euo pipefail
+          umask 077
+          PYTHONPATH="$GITHUB_WORKSPACE/reviewed/tools/backup" "$RUNNER_TEMP/adwaa-verify-venv/bin/python" scripts/verify_dec13_captures.py
+      - name: Validate the existing encrypted Portal archive and Storage API
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          BACKUP_TARGET: portal
+          BACKUP_VERIFY_STORAGE_SERVICE: 'true'
+          BACKUP_INSPECTION_ROLE: ${{ secrets.BACKUP_PORTAL_PGUSER }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_PORTAL_ENCRYPTION_KEY }}
+          BACKUP_DRIVE_CLIENT_ID: ${{ secrets.BACKUP_DRIVE_CLIENT_ID }}
+          BACKUP_DRIVE_CLIENT_SECRET: ${{ secrets.BACKUP_DRIVE_CLIENT_SECRET }}
+          BACKUP_DRIVE_REFRESH_TOKEN: ${{ secrets.BACKUP_DRIVE_REFRESH_TOKEN }}
+          BACKUP_DRIVE_ACCOUNT: ${{ vars.BACKUP_DRIVE_ACCOUNT }}
+          BACKUP_DRIVE_FOLDER_ID: ${{ vars.BACKUP_PORTAL_DRIVE_FOLDER_ID }}
+          BACKUP_DRIVE_ESTIMATED_DAILY_BYTES: ${{ vars.BACKUP_PORTAL_DRIVE_ESTIMATED_DAILY_BYTES }}
+          BACKUP_COST_APPROVED: ${{ vars.BACKUP_COST_APPROVED }}
+        run: |
+          set -euo pipefail
+          umask 077
+          PYTHONPATH="$GITHUB_WORKSPACE/reviewed/tools/backup" "$RUNNER_TEMP/adwaa-verify-venv/bin/python" scripts/verify_dec13_captures.py
+      - name: Clean up only disposable restore containers
+        if: always()
+        run: |
+          docker ps -aq --filter 'name=adwaa-backup-restore-' | xargs -r docker rm -f
