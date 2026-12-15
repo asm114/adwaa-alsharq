@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.ciphers import Cipher,algorithms,modes
 
 from targets import PROJECT,REQUIRED_TABLES,identity_confirmed
 PREFIX='adwaa/'+PROJECT+'/'
-IMAGE='postgres:17-bookworm@sha256:858bb5e98eed02eb8cafbcdc007f9a65d1b613972028944a8ec2133ccaf80d27'
+IMAGE='postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7'
 MAGIC=b'ADWABK01'
 PARTS=('database','roles','verification')
 FULL_PARTS=PARTS+('storage',)
@@ -400,11 +400,12 @@ def isolated_restore(directory,manifest):
     eligible={r['name'] for r in roles if r['superuser'] and r['login']}
     reader_user=next((n for n in ['postgres','supabase_admin'] if n in eligible),None)
     if reader_user is None:raise RestoreError('RESTORE_SUPERUSER_VERIFIER_UNAVAILABLE')
+    from restore_diagnostics import RESTORE_APPLICATION,summarize
     name='adwaa-backup-restore-'+uuid.uuid4().hex[:12]
-    docker(['run','--rm','-d','--log-driver','none','--network','none','--memory','4g','--cpus','2','--pids-limit','256','--tmpfs','/var/lib/postgresql/data:rw,noexec,nosuid,size=4g','--tmpfs','/tmp:rw,noexec,nosuid,size=4g','-e','POSTGRES_HOST_AUTH_METHOD=trust','-e','POSTGRES_USER='+reader_user,'-e','POSTGRES_DB=postgres','--name',name,image,'-c','log_error_verbosity=verbose','-c','logging_collector=on','-c','log_directory=/tmp/pg-diagnostics','-c','log_filename=restore.log'])
+    docker(['run','--rm','-d','--log-driver','none','--network','none','--memory','4g','--cpus','2','--pids-limit','256','--tmpfs','/var/lib/postgresql/data:rw,noexec,nosuid,size=4g','--tmpfs','/tmp:rw,noexec,nosuid,size=4g','-e','POSTGRES_HOST_AUTH_METHOD=trust','-e','POSTGRES_USER='+reader_user,'-e','POSTGRES_DB=postgres','--name',name,image,'-c','log_error_verbosity=verbose','-c','log_line_prefix=[%a] ','-c','log_min_error_statement=panic','-c','logging_collector=on','-c','log_directory=/tmp/pg-diagnostics','-c','log_filename=restore.log'])
     try:
         for _ in range(120):
-            ready=subprocess.run(['docker','--host=unix:///var/run/docker.sock','exec',name,'pg_isready','-h','127.0.0.1','-U',reader_user],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
+            ready=subprocess.run(['docker','--host=unix:///var/run/docker.sock','exec',name,'pg_isready','-h','127.0.0.1','-U',reader_user,'-d','postgres'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
             if ready:break
             time.sleep(.5)
         require(ready,'restore server not ready')
@@ -420,14 +421,14 @@ def isolated_restore(directory,manifest):
         roles_script="set -e; sed 's/^CREATE ROLE "+reader_user+";$/-- initdb already created bootstrap role/' /tmp/roles > /tmp/roles-restore; psql -h 127.0.0.1 -X -v ON_ERROR_STOP=1 -U "+reader_user+" -d postgres -f /tmp/roles-restore"
         try:docker(['exec',name,'sh','-c',roles_script])
         except subprocess.CalledProcessError:raise RestoreError('RESTORE_ROLES_FAILED') from None
-        try:docker(['exec',name,'pg_restore','--verbose','-h','127.0.0.1','-U',reader_user,'--exit-on-error','-d','postgres','/tmp/database'])
+        try:docker(['exec','-e','PGAPPNAME='+RESTORE_APPLICATION,name,'pg_restore','--verbose','-h','127.0.0.1','-U',reader_user,'--exit-on-error','-d','postgres','/tmp/database'])
         except subprocess.CalledProcessError as error:
-            from restore_diagnostics import summarize
             server_log=b''
             try:server_log=docker(['exec',name,'cat','/tmp/pg-diagnostics/restore.log']).stdout
             except Exception:pass
             failure=RestoreError('RESTORE_DATABASE_FAILED')
-            failure.postgres_diagnostics=summarize(error.stderr,server_log)
+            failure.postgres_diagnostics=summarize(error.stderr,server_log,scoped=True)
+            failure.postgres_diagnostics['archive_timestamp_utc']=backup_id.split('-',1)[0]
             raise failure from None
         from restore_metadata import restore_extension_metadata,normalized_metadata,MetadataRestoreError
         try:extension_metadata=restore_extension_metadata(__import__('types').SimpleNamespace(application_schema_metadata=application_schema_metadata,quote=quote,stage_file=stage_file,docker=docker),name,verification,sql,reader_user)

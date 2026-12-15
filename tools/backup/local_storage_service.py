@@ -18,7 +18,7 @@ import requests
 from storage_api_restore import Sandbox,ApiRestoreError,need
 
 STORAGE_IMAGE='supabase/storage-api@sha256:98ffec5d0678803783c30e404c27f4ec65e97efbe014088f2a86b4b8b54b9f54'
-POSTGRES_IMAGE='postgres@sha256:858bb5e98eed02eb8cafbcdc007f9a65d1b613972028944a8ec2133ccaf80d27' # 17.11-bookworm
+POSTGRES_IMAGE='postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7' # 17.12-bookworm
 
 def jwt(secret,role):
     def encode(value):return base64.urlsafe_b64encode(value).decode().rstrip('=')

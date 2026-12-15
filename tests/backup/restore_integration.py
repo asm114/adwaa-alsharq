@@ -38,6 +38,11 @@ try:
         if ready:break
         time.sleep(.5)
     assert ready
+    # Existing archives made by older pg_dump can include this reserved
+    # attribute option in ALTER SQL. A patched target must accept that SQL.
+    assert int(sql('SHOW server_version_num').strip()) >= 170012
+    sql("""CREATE TEMP TABLE synthetic_legacy_attver(id integer);
+        ALTER TABLE synthetic_legacy_attver ALTER COLUMN id SET (pg_attver = 1);""")
     if source_user=='supabase_admin':sql('CREATE ROLE postgres LOGIN NOSUPERUSER BYPASSRLS;')
     if os.environ.get('BACKUP_TEST_RESTORE_IMAGE'):
         sql(("ALTER ROLE postgres SUPERUSER;" if source_user=="supabase_admin" else "")+"CREATE SCHEMA extensions;GRANT USAGE ON SCHEMA extensions TO postgres;SET ROLE postgres;CREATE EXTENSION pg_stat_statements WITH SCHEMA extensions VERSION '1.11';CREATE EXTENSION pgcrypto WITH SCHEMA extensions VERSION '1.3';CREATE EXTENSION \"uuid-ossp\" WITH SCHEMA extensions VERSION '1.1';CREATE EXTENSION supabase_vault VERSION '0.3.1';INSERT INTO vault.secrets(secret) VALUES('synthetic-opaque-ciphertext');RESET ROLE;"+("ALTER ROLE postgres NOSUPERUSER;" if source_user=="supabase_admin" else ""))
