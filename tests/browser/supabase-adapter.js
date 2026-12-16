@@ -13,6 +13,7 @@ function query(table){
    return(...args)=>{
      if(['insert','update','upsert','delete'].includes(key)){spec.op=key;spec.payload=args[0]??null}
      if(key==='eq')spec.filters.push([args[0],args[1]]);
+     if(key==='lte'||key==='gte'){spec.range||=[];spec.range.push([key,args[0],args[1]])}
      if(key==='select')spec.columns=args[0];
      if(['single','maybeSingle'].includes(key))spec.single=true;
      return q;
@@ -28,5 +29,12 @@ window.supabase={createClient:()=>({
  from:query,rpc:async name=>({data:name==='is_resort_admin'?true:null,error:null}),channel:()=>channel,removeChannel(){},
  storage:{from:()=>({list:async()=>({data:[],error:null}),getPublicUrl:()=>({data:{publicUrl:''}})})}
 })};
-window.fetch=async(...args)=>{throw new Error('Blocked fetch in isolated browser test: '+String(args[0]))};
+window.fetch=async(url,options)=>{
+ if(/\/functions\/v1\/customer-portal-occupancy$/.test(String(url))){
+  const range=JSON.parse(options.body);
+  const response=await window.__qaQuery({table:'__qa_occupancy',op:'select',payload:range});
+  return {ok:!response.error,json:async()=>response.data};
+ }
+ throw new Error('Blocked fetch in isolated browser test: '+String(url));
+};
 })();

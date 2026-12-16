@@ -1,6 +1,7 @@
 {
   "git": {
     "deploymentEnabled": {
+      "fix/authoritative-portal-availability-20261216": false,
       "docs/privacy-policy-20261025": false,
       "fix/booking-operations-followup": false,
       "fix/mobile-contract-review": false
