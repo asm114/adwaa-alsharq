@@ -5,15 +5,16 @@ import {readFile} from 'node:fs/promises';
 const root=new URL('../',import.meta.url);
 const read=path=>readFile(new URL(path,root),'utf8');
 
-test('imported portal reads the same unavailable periods that booking synchronization writes',async()=>{
+test('imported portal combines portal closures with authoritative occupancy',async()=>{
   const [sync,portal]=await Promise.all([
     read('portal-booking-sync-stable.js'),
     read('customer-portal/portal.js')
   ]);
   assert.match(sync,/const TABLE='customer_portal_unavailable_periods'/);
   assert.match(sync,/source_type:SOURCE_BOOKING,booking_id:owner/);
-  assert.match(portal,/\.from\('customer_portal_unavailable_periods'\)\s*\.select\('id,start_date,end_date'\)/);
-  assert.match(portal,/iso>=period\.start_date&&iso<=period\.end_date/);
+  assert.match(portal,/\.from\('customer_portal_unavailable_periods'\)\s*\.select\('start_date,end_date'\)/);
+  assert.match(portal,/\/functions\/v1\/customer-portal-occupancy/);
+  assert.match(portal,/period\.start_date<=iso&&iso<=period\.end_date/);
 });
 
 test('the imported portal retains its separate Supabase project',async()=>{

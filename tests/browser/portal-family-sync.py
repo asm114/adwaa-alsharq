@@ -30,8 +30,19 @@ class Database:
     self.revision=payload['updated_at']
    row={'id':'main','data':self.core,'updated_at':self.revision}
    return result(row if single else [row])
+  if table=='__qa_occupancy':
+   if self.fail_core:return error('Isolated core disconnected')
+   start,end=payload['start_date'],payload['end_date']
+   occupied=set()
+   for booking in self.core['bookings']:
+    if booking['status'] in ['ملغي','مؤجل'] or not booking.get('date'):continue
+    count=int(booking.get('stayDays',1)) if booking['type']=='مبيت' else 1
+    occupied.update((CalendarDate.fromisoformat(booking['date'])+timedelta(days=n)).isoformat() for n in range(count))
+   return result({**payload,'occupied_dates':sorted(day for day in occupied if start<=day<=end)})
   if table=='customer_portal_unavailable_periods':
-   if op=='select':return error('Isolated portal disconnected') if self.fail_portal_read else result(self.periods)
+   if op=='select':
+    if self.fail_portal_read:return error('Isolated portal disconnected')
+    return result([r for r in self.periods if all(r[field]<=value if cmp=='lte' else r[field]>=value for cmp,field,value in q.get('range',[]))])
    matches=lambda row:all(str(row.get(k))==str(v) for k,v in q['filters'])
    if op=='insert':
     if self.fail_insert:return error('Isolated portal insert disconnected')
@@ -109,12 +120,12 @@ def main():
   check(admin.evaluate("db.bookings.some(row=>row.id==='existing-customer')"),'pre-existing synthetic booking loaded from core before any action')
   public=[]
   for origin in ['portal.test','standalone.test','embedded.test']:
-   page=context.new_page();page.on('pageerror',lambda e:errors.append(str(e)));page.goto('https://'+origin+'/',wait_until='load');page.wait_for_function('availabilityReady===true');page.evaluate("calendarCursor=new Date(2026,9,1);renderCalendar()")
+   page=context.new_page();page.on('pageerror',lambda e:errors.append(str(e)));page.goto('https://'+origin+'/',wait_until='load');page.wait_for_function("typeof availabilitySnapshot!=='undefined' ? availabilitySnapshot!==null : availabilityReady===true");page.evaluate("calendarCursor=new Date(2026,9,1);renderCalendar()")
    public.append(page)
   def day(page,date,blocked):return page.locator('[data-date="'+date+'"]').is_disabled()==blocked
   def refresh_public():
    for page in public:
-    page.reload(wait_until='load');page.wait_for_function('availabilityReady===true');page.evaluate("calendarCursor=new Date(2026,9,1);renderCalendar()")
+    page.reload(wait_until='load');page.wait_for_function("typeof availabilitySnapshot!=='undefined' ? availabilitySnapshot!==null : availabilityReady===true");page.evaluate("calendarCursor=new Date(2026,9,1);renderCalendar()")
     cells=page.locator('.calendar-day[data-date]').evaluate_all("buttons=>buttons.map(button=>({date:button.dataset.date,disabled:button.disabled}))")
     for cell in cells:
      if cell['date']<'2026-10-15':continue
@@ -170,6 +181,9 @@ def main():
   failed=save('2026-10-29',expect_sync=False)
   check('فشلت' in admin.locator('#bookingSaveStatusToast').inner_text(),'portal connection failure displays explicit warning rather than success')
   check(all(row in db.periods for row in db.initial),'portal connection failure cannot release other occupied or protected days')
+  for page in (public[0],public[2]):
+   page.reload(wait_until='load');page.wait_for_function('availabilitySnapshot!==null')
+  check(all(day(page,'2026-10-29',True) for page in (public[0],public[2])),'both updated entry points close a Core-only reservation while Portal insert fails')
   db.fail_insert=False
   admin.locator('#bookingSaveToast button').click()
   admin.wait_for_function('window.portalBookingSyncLastResult?.ok===true')
@@ -189,7 +203,7 @@ def main():
   check(all(day(page,'2026-10-29',True) and day(page,'2026-10-30',False) for page in public),'shared occupied day remains closed and unrelated free day remains available')
   db.fail_portal_read=True
   public[0].locator('[data-date="2026-10-30"]').click();public[0].locator('#bookingConfirmationWhatsapp').click()
-  public[0].wait_for_function('availabilityReady===false')
+  public[0].wait_for_function("typeof availabilitySnapshot!=='undefined' ? availabilitySnapshot===null : availabilityReady===false")
   check(public[0].locator('[data-date="2026-10-29"]').is_disabled(),'public read failure cannot reopen a previously occupied day')
   db.fail_portal_read=False
   existing=next(row for row in db.core['bookings'] if row['id']=='existing-customer')
