@@ -318,3 +318,12 @@ body.admin-workspace.simplified-ui :is(#appBackBtn,#appRefreshBtn){background:#f
 body.admin-workspace.simplified-ui #dataProtection .protection-stats{grid-template-columns:repeat(3,minmax(0,1fr))!important;align-items:start;gap:14px}
 body.admin-workspace.simplified-ui #dataProtection .protection-stat{padding:20px;border-radius:12px;line-height:1.8}
 @media(max-width:700px){body.admin-workspace.simplified-ui #dataProtection .protection-stats{grid-template-columns:minmax(0,1fr)!important}}
+
+/* The annual report is a view; existing finance tools keep their original figures. */
+#expenses[data-workspace-finance-view="annual"] > :is(.finance-toolbar,.finance-summary,.grid,.section:not(#annualFinanceSection),#workspaceMetricToggle,#workspaceFinanceScope),
+#annualFinanceSection[hidden],#annualFinancePending[hidden]{display:none!important}
+#annualFinanceSection .annual-finance-picker{max-width:17rem;margin-bottom:14px}
+.annual-finance-totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:12px}
+#annualFinanceSection details{margin-block:12px}
+#annualFinanceSection summary{cursor:pointer;font-weight:700;padding:8px 0}
+#annualFinanceSection .list{padding:0;list-style:none}
