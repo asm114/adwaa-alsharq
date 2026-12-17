@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import tarfile
 import requests
+from urllib.parse import quote
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'tools/backup'))
 from local_storage_service import service,STORAGE_IMAGE,POSTGRES_IMAGE
 from storage_api_restore import restore,ApiRestoreError
@@ -35,6 +36,14 @@ def main():
             try:restore(sandbox,stream,verification,{})
             except ApiRestoreError as error:assert error.code=='API_RESTORE_TARGET_NOT_EMPTY'
             else:raise AssertionError('nonempty target accepted')
+            # Official service rejects this synthetic key. Recovery must fail
+            # explicitly rather than rename, skip or silently accept the file.
+            try:
+                with sandbox.request('POST','object/test-content/'+quote('invalid %.bin',safe=''),
+                    data=b'synthetic',headers={'x-upsert':'false','Content-Type':'application/octet-stream'}):
+                    pass
+            except ApiRestoreError as error:assert error.code=='API_RESTORE_INVALID_OBJECT_KEY'
+            else:raise AssertionError('unsupported object key was accepted')
             with requests.Session() as anonymous:
                 anonymous.trust_env=False
                 response=anonymous.get(sandbox.base+'object/public/test-content/file-1.bin',
@@ -43,7 +52,8 @@ def main():
         print(json.dumps({**report,'fixture_only':True,'production_access':False,
             'hosted_supabase_restore_verified':False,'storage_image':STORAGE_IMAGE,
             'postgres_image':POSTGRES_IMAGE,'pagination_verified':True,
-            'anonymous_public_read_denied':True,'nonempty_retry_rejected':True}))
+            'anonymous_public_read_denied':True,'nonempty_retry_rejected':True,
+            'invalid_object_key_rejected':True}))
         return 0
     except ApiRestoreError as error:print(error.code)
     except Exception:print('LOCAL_STORAGE_INTEGRATION_FAILED')

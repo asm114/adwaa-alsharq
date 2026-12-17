@@ -108,6 +108,7 @@ def main():
         report['code'] = 'RESTORE_GCM_AUTHENTICATION_FAILED'
     except (engine.RestoreError, engine.EncryptionKeyError, engine.SourceError) as error:
         report['code'] = error.code
+        if hasattr(error,'postgres_diagnostics'):report['postgres_diagnostics']=error.postgres_diagnostics
         if isinstance(error,engine.RestoreError) and hasattr(error,'fields'):report['comparison_fields'] = error.fields
         if hasattr(error,'diagnostics'):report['schema_diagnostics'] = error.diagnostics
         if hasattr(error,'metadata_diagnostics'):report['metadata_diagnostics'] = error.metadata_diagnostics
