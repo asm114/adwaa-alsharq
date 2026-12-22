@@ -61,6 +61,7 @@ test('isolated portal loads data, marks booked dates unavailable and keeps backe
   const query=table=>{
     const builder={
       select(){return builder},eq(){return builder},order(){return builder},
+      lte(){return builder},gte(){return builder},abortSignal(){return builder},
       async maybeSingle(){return {data:datasets[table],error:null}},
       then(resolve,reject){return Promise.resolve({data:datasets[table],error:null}).then(resolve,reject)}
     };
@@ -71,13 +72,13 @@ test('isolated portal loads data, marks booked dates unavailable and keeps backe
     if(!url.includes(portalRef)||url.includes(coreRef))throw new Error('Wrong backend');
     return {from:table=>query(table),rpc:async()=>({data:null,error:null})};
   }}};
-  const context=vm.createContext({window,document,localStorage,crypto:{randomUUID:()=> 'test-visitor'},console,Intl,Date,Map,Number,String,...ids});
+  const context=vm.createContext({window,document,localStorage,crypto:{randomUUID:()=> 'test-visitor'},console,Intl,Date,Map,Number,String,AbortSignal,fetch:async(_url,options)=>({ok:true,json:async()=>({...JSON.parse(options.body),occupied_dates:[]})}),...ids});
   // Browser element IDs are window globals; expose only those used by this entry point.
   const html=await read('../customer-portal/index.html');
   for(const [,id] of html.matchAll(/\bid="([^"]+)"/g))context[id]=ids[id];
-  vm.runInContext(await read('../customer-portal/portal.js'),context);
+  vm.runInContext((await read('../customer-portal/portal.js')).replace(/countCustomerPortalVisit\(\);\s*loadPortal\(\);\s*$/,''),context);
+  vm.runInContext('calendarCursor=new Date(2026,8,1)',context);
   await vm.runInContext('loadPortal()',context);
-  vm.runInContext('calendarCursor=new Date(2026,8,1);renderCalendar()',context);
   assert.match(ids.portalConnectionStatus.textContent,/تم تحميل بيانات البوابة/);
   assert.match(ids.portalResortName.textContent,/تجريبي/);
   assert.match(ids.calendarGrid.innerHTML,/data-date="2026-09-28" disabled/);

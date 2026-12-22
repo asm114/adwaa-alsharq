@@ -416,6 +416,24 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
 </section>
 
 <section id="expenses" class="view">
+  <section id="annualFinanceSection" class="section" aria-labelledby="annualFinanceHeading">
+    <div class="section-head">
+      <div><h3 id="annualFinanceHeading">مالية السنة</h3><div class="meta">حسب تاريخ القبض والصرف، وليس تاريخ الحجز. رصيد البنك لا يتصفّر.</div></div>
+      <button class="primary" type="button" onclick="openExpense()">+ إضافة مصروف</button>
+    </div>
+    <div class="annual-finance-picker"><div><label class="label" for="annualFinanceYear">السنة المالية</label><select id="annualFinanceYear"></select></div></div>
+    <div class="annual-finance-totals" aria-live="polite">
+      <div class="finance-card"><small>المبالغ المقبوضة</small><div class="amount finance-positive" data-annual-total="income">—</div></div>
+      <div class="finance-card"><small>المصروفات التشغيلية المدفوعة</small><div class="amount finance-negative" data-annual-total="expense">—</div></div>
+      <div class="finance-card"><small>المبالغ المُعادة للعملاء</small><div class="amount" data-annual-total="refund">—</div></div>
+      <div class="finance-card"><small>العمولات المدفوعة</small><div class="amount" data-annual-total="commission">—</div></div>
+      <div class="finance-card"><small>الصافي النقدي التشغيلي</small><div class="amount" data-annual-total="net">—</div></div>
+    </div>
+    <p class="meta">الصافي بعد المصروفات والاستردادات والعمولات. لا يشمل السلف أو التحويلات اليدوية، وليس رصيد البنك.</p>
+    <details><summary>تفاصيل المصروفات</summary><ul id="annualFinanceExpenses" class="list"></ul></details>
+    <details><summary>تفاصيل المقبوضات والاستردادات والعمولات</summary><ul id="annualFinanceReceipts" class="list"></ul></details>
+    <details id="annualFinancePending" hidden><summary>حركات تحتاج مراجعة: <span id="annualFinancePendingCount"></span></summary><p class="meta">لم تدخل هذه الحركات في أي سنة لأن تاريخ الدفع غير مؤكد في السجل.</p><ul id="annualFinanceUndated" class="list"></ul></details>
+  </section>
   <div class="finance-toolbar">
     <div><label class="label" for="financePeriod">الفترة</label><select id="financePeriod" onchange="renderExpenses()"><option value="month">هذا الشهر</option><option value="year">هذه السنة</option><option value="all">كل الفترات</option></select></div>
     <div><label class="label" for="financeCategory">التصنيف</label><select id="financeCategory" onchange="renderExpenses()"><option value="">جميع التصنيفات</option><option>كهرباء</option><option>مياه</option><option>رواتب وأجور</option><option>صيانة</option><option>مشتريات ومستلزمات</option><option>أخرى</option></select></div>
@@ -1775,7 +1793,7 @@ function renderResortStatus(){
 }
 function openResortStatus(){const current=db.settings?.resortStatus||'ready';document.getElementById('resortStatusOptions').innerHTML=Object.entries(RESORT_STATUSES).filter(([key])=>key!=='closed').map(([key,st])=>`<button class="status-option ${key===current?'active':''}" onclick="setResortStatus('${key}')"><span class="status-choice-dot status-${key}" aria-hidden="true"></span><span>${st.label}</span></button>`).join('');document.getElementById('resortStatusModal').classList.add('open');}
 async function setResortStatus(key){if(!RESORT_STATUSES[key])return;const before=db.settings.resortStatus||'ready';db.settings.resortStatus=key;db.settings.resortStatusUpdated=new Date().toISOString();addAudit('تعديل','حالة المنتجع',`${RESORT_STATUSES[before]?.label||before} ← ${RESORT_STATUSES[key]?.label||key}`,{status:before},{status:key});closeModal('resortStatusModal');await persist();}
-function switchView(id,btn){document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));const target=document.getElementById(id);if(!target)return;target.classList.add('active');document.querySelectorAll('nav button').forEach(x=>{x.classList.remove('active');x.removeAttribute('aria-current')});const activeButton=btn||document.querySelector(`nav button[data-view="${id}"]`);activeButton?.classList.add('active');activeButton?.setAttribute('aria-current','page');const t={dashboard:['أضواء الشرق','مركز القيادة اليومي'],bookings:['إدارة الحجوزات','إضافة وتعديل ومتابعة جميع الحجوزات'],customers:['سجل العملاء','عدد الزيارات والمدفوعات وآخر حجز'],calendarView:['تقويم الحجوزات','عرض الأيام المحجوزة ومنع التداخل'],cleaning:['مركز التنظيف','متابعة مهام التنظيف بعد مغادرة العملاء'],expenses:['المصاريف والدخل','متابعة المصروفات وصافي الدخل'],dataProtection:['مركز حماية البيانات','النسخ المحلية والسحابية وفحص السلامة وخطة التعافي'],customerPortalAdmin:['إدارة بوابة العملاء','الصور والأسعار وروابط التواصل والبيانات المتغيرة'],about:['حول النظام','معلومات الإصدار والحماية وحالة البيانات'],settings:['الإعدادات','النسخ الاحتياطي وبيانات واتساب']}[id]||['نظام أضواء الشرق',''];pageTitle.textContent=t[0];pageSub.textContent=t[1];window.scrollTo(0,0);renderCurrentView(id)}
+function switchView(id,btn){document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));const target=document.getElementById(id);if(!target)return;target.classList.add('active');document.querySelectorAll('nav button').forEach(x=>{x.classList.remove('active');x.removeAttribute('aria-current')});const activeButton=btn||document.querySelector(`nav button[data-view="${id}"]`);activeButton?.classList.add('active');activeButton?.setAttribute('aria-current','page');const t={dashboard:['أضواء الشرق','مركز القيادة اليومي'],bookings:['إدارة الحجوزات','إضافة وتعديل ومتابعة جميع الحجوزات'],customers:['سجل العملاء','عدد الزيارات والمدفوعات وآخر حجز'],calendarView:['تقويم الحجوزات','عرض الأيام المحجوزة ومنع التداخل'],cleaning:['مركز التنظيف','متابعة مهام التنظيف بعد مغادرة العملاء'],expenses:['المصاريف والدخل','متابعة المصروفات وصافي الدخل'],dataProtection:['مركز حماية البيانات','النسخ المحلية والسحابية وفحص السلامة وخطة التعافي'],customerPortalAdmin:['إدارة بوابة العملاء','الصور والأسعار وروابط التواصل والبيانات المتغيرة'],about:['حول النظام','معلومات الإصدار والحماية وحالة البيانات'],settings:['الإعدادات','النسخ الاحتياطي وبيانات واتساب']}[id]||['نظام أضواء الشرق',''];pageTitle.textContent=t[0];pageSub.textContent=t[1];window.scrollTo(0,0);renderCurrentView(id);if(id==='expenses')window.openAnnualFinanceView?.()}
 function renderCurrentView(id){if(id==='dashboard')renderDashboard();else if(id==='bookings')renderBookings();else if(id==='customers')renderCustomers();else if(id==='calendarView')renderCalendar();else if(id==='cleaning')renderCleaning();else if(id==='expenses')renderExpenses();else if(id==='dataProtection')renderDataProtectionCenter();else if(id==='customerPortalAdmin'){}else if(id==='about')renderAbout();else if(id==='settings'){const waEl=document.getElementById('waNumber'),dailyEl=document.getElementById('welcomeMsgDaily'),stayEl=document.getElementById('welcomeMsgStay'),enabledEl=document.getElementById('commissionEnabled'),methodEl=document.getElementById('commissionMethod'),rateEl=document.getElementById('commissionRate');if(waEl)waEl.value=db.settings.waNumber||'';if(dailyEl)dailyEl.value=db.settings.welcomeMsgDaily||DEFAULT_WELCOME_DAILY;if(stayEl)stayEl.value=db.settings.welcomeMsgStay||DEFAULT_WELCOME_STAY;if(enabledEl)enabledEl.checked=db.settings.commissionEnabled!==false;if(methodEl)methodEl.value=db.settings.commissionMethod||'per_day';if(rateEl)rateEl.value=Number(db.settings.commissionRate??100);renderBackupHistory();renderAuditLog()}}
 function toggleSideNotes(force){
   const panel=document.getElementById('sideNotesPanel'),toggle=document.getElementById('sideNotesToggle');
@@ -2946,6 +2964,7 @@ function renderExpenses(){
     return `<div class="item ${received?'commission-received':'commission-pending'}"><div><h4>${escapeHtml(b.name)} <span class="small">#${escapeHtml(b.code)}</span></h4><div class="meta">${escapeHtml(b.date)} • ${escapeHtml(b.type||'يومي')} • ${s.days} ${s.days===1?'يوم':'أيام'}<br>${escapeHtml(details)}${status==='earned'||status==='received'?`<br>استحقت: ${formatDateTime(s.earnedAt)}${s.receivedAt?` • استلمت: ${formatDateTime(s.receivedAt)}`:''}`:''}</div><div class="commission-status ${statusClassName}">${statusLabel}</div></div><div style="text-align:left"><b>${money(managerCommissionAmount(b))}</b><div class="table-actions" style="margin-top:8px">${status==='received'?`<button class="secondary small" onclick="undoCommissionReceived('${b.id}')">تراجع عن الاستلام</button>`:status==='earned'?`<span class="help-action"><button class="primary small" onclick="confirmCommissionReceived('${b.id}')">تأكيد استلام العمولة</button>${helpIcon('receiveCommission')}</span><button class="secondary small" onclick="markCommissionReceivedBeforeSystem('${b.id}')">مستلمة سابقًا</button>`:''}</div></div></div>`;
   }).join('')||'<div class="empty">لا توجد عمولات في الفترة المختارة</div>';
   renderFinanceChart();
+  window.AdwaaAnnualFinance?.render();
 }
 async function confirmCommissionReceived(bookingId){
   const b=db.bookings.find(x=>x.id===bookingId);if(!b||commissionStatus(b)!=='earned')return;
@@ -4138,7 +4157,8 @@ document.addEventListener('DOMContentLoaded',()=>{renderHelpIcons();applyHelpVis
 <script src="customer-special-request-reminders.js?v=20260829-3"></script>
 <script src="portal-admin.js"></script>
 <script src="portal-final-admin.js?v=20261207-2"></script>
-<script src="admin-workspace.js?v=20261028-1"></script>
+<script src="annual-finance.js?v=20261217-1"></script>
+<script src="admin-workspace.js?v=20261217-1"></script>
 <script src="commission-visibility-policy.js?v=20260928-1"></script>
 <footer aria-label="روابط الموقع" style="clear:both;text-align:center;padding:24px 16px"><a href="privacy/">سياسة الخصوصية</a></footer>
 <script src="native-resort-ui.js?v=20261207-3"></script>

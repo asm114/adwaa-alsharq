@@ -1,8 +1,9 @@
 const SUPABASE_URL='https://ztqqdjryvecscidxxbfe.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_M3MQwFfxiMMKt_-tq-KAjQ_OQTtg2MD';
 const portalClient=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
-let unavailablePeriods=[];
-let availabilityReady=false;
+let availabilitySnapshot=null;
+let availabilityGeneration=0;
+const AVAILABILITY_ERROR='تعذر التحقق من التوفر الآن. حاول مجددًا بعد عودة الاتصال.';
 let bookingRequestInFlight=false;
 let portalPricing=null;
 let activeSeasons=[];
@@ -78,7 +79,26 @@ function formatHijri(iso){
 }
 
 function isUnavailable(iso){
-  return !availabilityReady||unavailablePeriods.some(period=>iso>=period.start_date&&iso<=period.end_date);
+  return !availabilitySnapshot||iso<availabilitySnapshot.start||iso>availabilitySnapshot.end||availabilitySnapshot.occupied.has(iso);
+}
+
+function validIsoDate(value){
+  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+  const date=new Date(value+'T00:00:00Z');
+  return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value;
+}
+
+function calendarWindow(){
+  return {
+    start:toIsoDate(startOfMonth(calendarCursor)),
+    end:toIsoDate(new Date(calendarCursor.getFullYear(),calendarCursor.getMonth()+1,0))
+  };
+}
+
+function unavailableMessage(){
+  selectedDateIso=null;
+  selectedDayCard.textContent=AVAILABILITY_ERROR;
+  selectedDayCard.className='selected-day-card unavailable';
 }
 
 function isWeekend(date){
@@ -378,39 +398,74 @@ async function loadGallery(){
   return true;
 }
 
+async function readAvailability(start,end){
+  const signal=AbortSignal.timeout(8000);
+  const [coreResponse,portalResult]=await Promise.all([
+    fetch(`${SUPABASE_URL}/functions/v1/customer-portal-occupancy`,{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({start_date:start,end_date:end}),
+      cache:'no-store',
+      signal
+    }),
+    portalClient.from('customer_portal_unavailable_periods')
+      .select('start_date,end_date').lte('start_date',end).gte('end_date',start)
+      .order('start_date',{ascending:true}).abortSignal(signal)
+  ]);
+  if(!coreResponse.ok||portalResult.error||!Array.isArray(portalResult.data)){
+    throw new Error('Availability sources unavailable');
+  }
+  const core=await coreResponse.json();
+  if(core?.start_date!==start||core.end_date!==end||!Array.isArray(core.occupied_dates)
+    ||core.occupied_dates.length>62
+    ||core.occupied_dates.some(day=>!validIsoDate(day)||day<start||day>end)){
+    throw new Error('Invalid occupancy response');
+  }
+  if(portalResult.data.length>62||portalResult.data.some(period=>!validIsoDate(period?.start_date)
+    ||!validIsoDate(period?.end_date)||period.start_date>period.end_date
+    ||period.start_date>end||period.end_date<start)){
+    throw new Error('Invalid closure response');
+  }
+  const occupied=new Set(core.occupied_dates);
+  for(let day=new Date(start+'T00:00:00Z');day.toISOString().slice(0,10)<=end;day.setUTCDate(day.getUTCDate()+1)){
+    const iso=day.toISOString().slice(0,10);
+    if(portalResult.data.some(period=>period.start_date<=iso&&iso<=period.end_date))occupied.add(iso);
+  }
+  return {start,end,occupied};
+}
+
 async function loadUnavailablePeriods(){
+  const {start,end}=calendarWindow();
+  const generation=++availabilityGeneration;
+  availabilitySnapshot=null;
+  renderCalendar();
   try{
-    const {data,error}=await portalClient
-      .from('customer_portal_unavailable_periods')
-      .select('id,start_date,end_date')
-      .order('start_date',{ascending:true});
-    if(error)throw error;
-    if(!Array.isArray(data))throw new Error('Availability response is incomplete');
-    unavailablePeriods=data;
-    availabilityReady=true;
+    const snapshot=await readAvailability(start,end);
+    if(generation!==availabilityGeneration||calendarWindow().start!==start)return false;
+    availabilitySnapshot=snapshot;
     renderCalendar();
-    if(selectedDateIso&&isUnavailable(selectedDateIso))renderSelectedDay(selectedDateIso,true);
+    if(selectedDateIso)renderSelectedDay(selectedDateIso,isUnavailable(selectedDateIso));
+    else if(selectedDayCard.textContent===AVAILABILITY_ERROR)clearSelectedDay();
     return true;
-  }catch(error){
-    console.error(error);
-    // Keep known closures and fail closed, including an already selected day.
-    availabilityReady=false;
-    selectedDateIso=null;
+  }catch{
+    if(generation!==availabilityGeneration)return false;
+    unavailableMessage();
     renderCalendar();
-    selectedDayCard.textContent='تعذر التحقق من التوفر الآن. حاول مجددًا بعد عودة الاتصال.';
-    selectedDayCard.className='selected-day-card unavailable';
     return false;
   }
 }
 
 async function submitBookingRequest(iso){
-  if(bookingRequestInFlight)return false;
+  if(bookingRequestInFlight||!validIsoDate(iso)||isUnavailable(iso))return false;
   bookingRequestInFlight=true;
+  const currentWindow=calendarWindow().start;
   try{
-    // A tab may have been open when an administrator closed the selected day.
-    // The portal sends a WhatsApp enquiry, not an administrative reservation.
-    if(!await loadUnavailablePeriods())return false;
-    if(isUnavailable(iso)){
+    // An open calendar is advisory: verify the exact day from both sources immediately before WhatsApp.
+    const fresh=await readAvailability(iso,iso);
+    if(calendarWindow().start!==currentWindow||selectedDateIso!==iso)return false;
+    if(fresh.occupied.has(iso)){
+      availabilitySnapshot?.occupied.add(iso);
+      renderCalendar();
       renderSelectedDay(iso,true);
       return false;
     }
@@ -418,6 +473,14 @@ async function submitBookingRequest(iso){
     if(!url||url==='#')return false;
     window.location.assign(url);
     return true;
+  }catch{
+    if(calendarWindow().start===currentWindow){
+      ++availabilityGeneration;
+      availabilitySnapshot=null;
+      unavailableMessage();
+      renderCalendar();
+    }
+    return false;
   }finally{bookingRequestInFlight=false}
 }
 
@@ -506,14 +569,21 @@ document.addEventListener('keydown',event=>{
 });
 prevMonthButton.addEventListener('click',()=>{
   calendarCursor=addMonths(calendarCursor,-1);
-  renderCalendar();
   clearSelectedDay();
+  void loadUnavailablePeriods();
 });
 nextMonthButton.addEventListener('click',()=>{
   calendarCursor=addMonths(calendarCursor,1);
-  renderCalendar();
   clearSelectedDay();
+  void loadUnavailablePeriods();
 });
+window.addEventListener?.('online',()=>void loadUnavailablePeriods());
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='visible')void loadUnavailablePeriods();
+});
+window.setInterval?.(()=>{
+  if(document.visibilityState==='visible'&&!bookingRequestInFlight)void loadUnavailablePeriods();
+},45000);
 countCustomerPortalVisit();
 loadPortal();
 
