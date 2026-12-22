@@ -416,6 +416,32 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
 </section>
 
 <section id="expenses" class="view">
+  <section id="bankMatch" class="section" aria-labelledby="bankMatchTitle" hidden>
+    <div class="section-head"><h3 id="bankMatchTitle">مطابقة البنك</h3><span id="bmState" role="status"></span></div>
+    <div class="bm-body">
+      <div class="bm-grid">
+        <div><small>رصيد النظام الآن</small><strong class="money" id="bmBook"></strong></div>
+        <div><small>آخر رصيد فعلي مسجل</small><strong class="money" id="bmActual"></strong></div>
+        <div><small>الفرق وقت المطابقة</small><strong class="money" id="bmDifference"></strong></div>
+      </div>
+      <p class="meta" id="bmWhen"></p>
+      <p class="meta">رصيد النظام يشمل الحركات المسجلة من كل طرق الدفع منذ آخر ضبط، وقد يختلف عن رصيد البنك.</p>
+      <form id="bmForm">
+        <label>رصيد البنك الآن بالريال<input name="actual" inputmode="decimal" dir="ltr" autocomplete="off" maxlength="20" required placeholder="0.00"></label>
+        <label>ملاحظة أو مرجع اختياري<input name="memo" maxlength="160" autocomplete="off"></label>
+        <button class="primary" type="submit">تسجيل المطابقة</button>
+      </form>
+      <p id="bmFeedback" role="status" aria-live="polite"></p>
+      <div class="meta">التسجيل يوثّق الفرق فقط. ما يتغيّر الرصيد وما يُضاف مصروف أو سلفة.</div>
+      <h4>السلف من حساب المنتجع</h4>
+      <div class="bm-grid">
+        <div><small>إجمالي السلف</small><strong class="money" id="bmPrincipal"></strong></div>
+        <div><small>المسدّد</small><strong class="money" id="bmRepaid"></strong></div>
+        <div><small>المتبقي عليك</small><strong class="money" id="bmDue"></strong></div>
+      </div>
+      <details><summary>سجل المطابقات وضبط الرصيد والحركات اليدوية</summary><ol id="bmLog"></ol></details>
+    </div>
+  </section>
   <section id="annualFinanceSection" class="section" aria-labelledby="annualFinanceHeading">
     <div class="section-head">
       <div><h3 id="annualFinanceHeading">مالية السنة</h3><div class="meta">حسب تاريخ القبض والصرف، وليس تاريخ الحجز. رصيد البنك لا يتصفّر.</div></div>
@@ -3048,6 +3074,7 @@ function renderExpenses(){
   }).join('')||'<div class="empty">لا توجد عمولات في الفترة المختارة</div>';
   renderFinanceChart();
   window.AdwaaAnnualFinance?.render();
+  window.AdwaaBankMatch?.render();
 }
 async function confirmCommissionReceived(bookingId){
   const b=db.bookings.find(x=>x.id===bookingId);if(!b||commissionStatus(b)!=='earned')return;
@@ -4243,6 +4270,8 @@ document.addEventListener('DOMContentLoaded',()=>{renderHelpIcons();applyHelpVis
 <script src="customer-special-request-reminders.js?v=20260829-3"></script>
 <script src="portal-admin.js"></script>
 <script src="portal-final-admin.js?v=20261207-2"></script>
+<link rel="stylesheet" href="bank-match.css?v=1">
+<script src="bank-match.js?v=1"></script>
 <script src="annual-finance.js?v=20261217-1"></script>
 <script src="admin-workspace.js?v=20261217-1"></script>
 <script src="commission-visibility-policy.js?v=20260928-1"></script>
