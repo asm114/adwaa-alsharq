@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Blank PostgreSQL cluster, not a pre-initialized Supabase production instance.
-FROM postgres:17-bookworm@sha256:858bb5e98eed02eb8cafbcdc007f9a65d1b613972028944a8ec2133ccaf80d27 AS build
+FROM postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7 AS build
 ARG VAULT_COMMIT=6e0cd916242d922a646e4d611cc215e09dd429f4
 ARG VAULT_SHA256=bb7b43726aa08a2ca8e4205cd3961d373cb4287a4469fa06929f00939a1b1fc4
 RUN --mount=type=secret,id=ca_bundle \
@@ -17,8 +17,10 @@ RUN --mount=type=secret,id=ca_bundle \
     make -C /tmp/vault; make -C /tmp/vault install; \
     mkdir /runtime-libs; cp -L /usr/lib/*/libsodium.so.23 /runtime-libs/libsodium.so.23
 
-FROM postgres:17-bookworm@sha256:858bb5e98eed02eb8cafbcdc007f9a65d1b613972028944a8ec2133ccaf80d27
+FROM postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
 COPY --from=build /usr/lib/postgresql/17/lib/supabase_vault.so /usr/lib/postgresql/17/lib/supabase_vault.so
 COPY --from=build /usr/share/postgresql/17/extension/supabase_vault* /usr/share/postgresql/17/extension/
 COPY --from=build /runtime-libs/libsodium.so.23 /usr/local/lib/libsodium.so.23
-RUN ldconfig
+RUN ldconfig \
+    && postgres --version | grep -E '^postgres \(PostgreSQL\) 17[.]12([[:space:]]|$)' \
+    && pg_restore --version | grep -E '^pg_restore \(PostgreSQL\) 17[.]12([[:space:]]|$)'

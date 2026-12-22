@@ -38,6 +38,11 @@ try:
         if ready:break
         time.sleep(.5)
     assert ready
+    # Existing archives made by older pg_dump can include this reserved
+    # attribute option in ALTER SQL. A patched target must accept that SQL.
+    assert int(sql('SHOW server_version_num').strip()) >= 170012
+    sql("""CREATE TEMP TABLE synthetic_legacy_attver(id integer);
+        ALTER TABLE synthetic_legacy_attver ALTER COLUMN id SET (pg_attver = 1);""")
     if source_user=='supabase_admin':sql('CREATE ROLE postgres LOGIN NOSUPERUSER BYPASSRLS;')
     if os.environ.get('BACKUP_TEST_RESTORE_IMAGE'):
         sql(("ALTER ROLE postgres SUPERUSER;" if source_user=="supabase_admin" else "")+"CREATE SCHEMA extensions;GRANT USAGE ON SCHEMA extensions TO postgres;SET ROLE postgres;CREATE EXTENSION pg_stat_statements WITH SCHEMA extensions VERSION '1.11';CREATE EXTENSION pgcrypto WITH SCHEMA extensions VERSION '1.3';CREATE EXTENSION \"uuid-ossp\" WITH SCHEMA extensions VERSION '1.1';CREATE EXTENSION supabase_vault VERSION '0.3.1';INSERT INTO vault.secrets(secret) VALUES('synthetic-opaque-ciphertext');RESET ROLE;"+("ALTER ROLE postgres NOSUPERUSER;" if source_user=="supabase_admin" else ""))
@@ -59,7 +64,11 @@ try:
         sql("CREATE TABLE customer_portal_resort_info(id text primary key);INSERT INTO customer_portal_resort_info VALUES('main');CREATE TABLE customer_portal_unavailable_periods(id text primary key);CREATE TABLE customer_portal_admins(id text primary key);")
     sql("CREATE SCHEMA storage;CREATE TABLE storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types jsonb);CREATE TABLE storage.objects(id text primary key,bucket_id text REFERENCES storage.buckets(id),name text,version text,updated_at text,metadata jsonb);")
     sql("INSERT INTO storage.buckets VALUES('private','private',false,null,null),('public','public',true,null,null),('empty-bucket','empty-bucket',false,null,null);")
-    object_data={('private','مرفق %.bin'):b'private synthetic content',('public','nested/empty'):b'',('public','large.bin'):b'invented object bytes'*100000}
+    # The byte-only fixture deliberately includes names unsupported by the
+    # official API. Keep that coverage; API round-trips use an accepted key.
+    # Unsupported keys are independently rejected by storage_service_integration.
+    fixture_path='fixture-file.bin' if os.environ.get('BACKUP_VERIFY_STORAGE_SERVICE')=='true' else 'مرفق %.bin'
+    object_data={('private',fixture_path):b'private synthetic content',('public','nested/empty'):b'',('public','large.bin'):b'invented object bytes'*100000}
     for i,((bucket,path),payload) in enumerate(object_data.items()):
         literal=lambda value:"'"+value.replace("'","''")+"'"
         sql("INSERT INTO storage.objects VALUES("+','.join(literal(x) for x in [str(i),bucket,path,'v1','2026-10-25T00:00:00Z',json.dumps({'size':len(payload)})])+"::jsonb);")
@@ -93,12 +102,25 @@ try:
     sql('CREATE ROLE "PUBLIC" NOLOGIN;')
     named_public_acl=sql('SELECT ARRAY['+literal('"PUBLIC"=r/'+source_user)+'::aclitem]::text').decode().strip()
     assert parse_acl('{=r/'+source_user+'}')!=parse_acl(named_public_acl)
+    if os.environ.get('BACKUP_TEST_EXPECT_DATABASE_FAILURE')=='true':
+        # A COPY-time failure in the disposable restore proves that the real
+        # PostgreSQL server log is summarized without publishing RAISE text.
+        sql("""CREATE FUNCTION public.synthetic_restore_guard() RETURNS boolean
+        LANGUAGE plpgsql AS $$ BEGIN
+          IF current_setting('adwaa.synthetic_source',true) IS DISTINCT FROM 'allowed' THEN
+            RAISE EXCEPTION 'synthetic-sensitive-detail-must-not-escape' USING ERRCODE='P0001';
+          END IF;
+          RETURN true;
+        END $$;
+        CREATE TABLE public.synthetic_restore_failure(id integer CHECK (public.synthetic_restore_guard()));
+        SET adwaa.synthetic_source='allowed'; INSERT INTO public.synthetic_restore_failure VALUES(1);""")
     conn=FixtureConnection();verification=b.snapshot(conn)
     expected={('public',n) for n in ['app_state','reservations','payments','expenses','maintenance','commissions','customers','subscriptions','installments','empty_history']}|{('private_finance','ledger')}
     expected|={('storage','buckets'),('storage','objects')}
     expected|={(n,'sample') for n in ['Z_order','a_order','a_order_more']}
     if b.PROJECT=='ztqqdjryvecscidxxbfe':expected|={('public',t) for t in ['customer_portal_resort_info','customer_portal_unavailable_periods','customer_portal_admins']}
     if os.environ.get('BACKUP_TEST_RESTORE_IMAGE'):expected.add(('vault','secrets'))
+    if os.environ.get('BACKUP_TEST_EXPECT_DATABASE_FAILURE')=='true':expected.add(('public','synthetic_restore_failure'))
     assert {(t['schema'],t['name']) for t in verification['tables']}==expected
     assert next(t['rows'] for t in verification['tables'] if t['name']=='empty_history')==0
     assert sql('SELECT sum(amount) FROM payments').strip()==b'1400'
@@ -134,6 +156,19 @@ try:
         for part in b.FULL_PARTS:Path(d,part+'.enc').unlink()
         with patch.object(drive_store,'MediaIoBaseDownload',Download):b.fetch_committed(store,FOLDER,EMAIL,manifest,d)
         assert service.payloads['legacy']==b'previous JSON' and service.deleted==[]
+        if os.environ.get('BACKUP_TEST_EXPECT_DATABASE_FAILURE')=='true':
+            try:b.isolated_restore(d,manifest)
+            except b.RestoreError as error:
+                assert error.code=='RESTORE_DATABASE_FAILED'
+                facts=error.postgres_diagnostics
+                assert 'P0001' in facts['sqlstates']
+                assert facts['archive_entry']['kind']=='TABLE DATA'
+                assert 'synthetic-sensitive-detail' not in json.dumps(facts)
+                assert 'synthetic_restore_failure' not in json.dumps(facts)
+                print(json.dumps({'synthetic_database_failure_rejected':True,
+                    'sqlstate_and_toc_verified':True,'diagnostics_redacted':True,'production_access':False}))
+                raise SystemExit(0)
+            raise AssertionError('Restore-time database failure was incorrectly accepted')
         if os.environ.get('BACKUP_TEST_EXPECT_MEMBERSHIP_MISMATCH')=='true':
             try:b.isolated_restore(d,manifest)
             except b.RestoreError as error:
@@ -155,7 +190,24 @@ try:
                 print(json.dumps({'synthetic_schema_mismatch_rejected':True,'diagnostics_redacted':True,'production_access':False}))
                 raise SystemExit(0)
             raise AssertionError('Changed schema owner was incorrectly accepted')
-        result=b.isolated_restore(d,manifest);assert result['restore_verified'] is True
+        # Stock PostgreSQL cannot create Supabase's private column option.
+        # Inject its exact DDL solely in the synthetic Core pre-data stream.
+        if os.environ.get('BACKUP_TARGET','core')=='core':
+            import restore_compat
+            original_normalize=restore_compat.normalize_pre_data
+            def with_provider_hint(schema):
+                hint=(b'-- Name: messages_2026_12_14; Type: TABLE; Schema: realtime; Owner: postgres\n'
+                      b'ALTER TABLE ONLY realtime.messages_2026_12_14 ALTER COLUMN topic SET (pg_attver=68182627600);\n')
+                normalized,n=original_normalize(hint+schema)
+                assert n==1 and normalized.endswith(schema)
+                return normalized,n
+            restore_compat.normalize_pre_data=with_provider_hint
+        try:result=b.isolated_restore(d,manifest)
+        except b.RestoreError as error:
+            print(json.dumps({'code':error.code,'storage_service_diagnostic':getattr(error,'storage_service_diagnostic',None)}))
+            raise
+        assert result['restore_verified'] is True
+        if os.environ.get('BACKUP_TARGET','core')=='core':assert result['isolated_pg_attver_options_omitted']==1
         assert result['schema_acls_restored']==2
         assert result['relation_acls_restored']==(1 if b.PROJECT=='ztqqdjryvecscidxxbfe' else 0)
         assert sum(len(row['missing_grants_replayed']) for row in result['schema_acl_restore_diagnostics'])==3
@@ -163,8 +215,8 @@ try:
         assert sum(grant['grantable'] for row in result['schema_acl_restore_diagnostics'] for grant in row['missing_grants_replayed'])==1
         if os.environ.get('BACKUP_TEST_RENDER_CONTEXT')=='true':assert result['metadata_render_context']!='ROLE_DEFAULT'
         assert result['storage_files_verified'] is True and result['storage_objects_verified']==3 and result['storage_buckets_verified']==3
-        assert result['storage_service_restore_verified'] is False
+        assert result['storage_service_restore_verified'] is (os.environ.get('BACKUP_VERIFY_STORAGE_SERVICE')=='true')
         assert sql('SELECT last_value FROM reservations_id_seq').strip()==b'40'
         assert b.snapshot(conn)=={k:v for k,v in verification.items() if k not in ['project','backup_id','storage_files_included','storage']}
-        print(json.dumps({'synthetic_independent_restore':'PASS','project_target':os.environ.get('BACKUP_TARGET','core'),'tables':len(verification['tables']),'storage_objects':result['storage_objects_verified'],'storage_buckets':result['storage_buckets_verified'],'storage_service_restore_verified':False,'production_access':False,'metadata_render_context':result['metadata_render_context'],'provider_schema_acls_restored':result['schema_acls_restored'],'checks':['encrypted dump and roles via mocked Drive round-trip','owners, RLS and ACL','app_state JSON and relational customers, bookings, payments, expenses, maintenance, subscriptions, installments, commissions; empty and non-public tables','all row fingerprints and sequences equal; source unchanged','encrypted Storage contents reconstructed into isolated tmpfs and SHA-256 matched; mocked source HTTP and Drive, not live Supabase service recovery']}))
+        print(json.dumps({'synthetic_independent_restore':'PASS','project_target':os.environ.get('BACKUP_TARGET','core'),'tables':len(verification['tables']),'storage_objects':result['storage_objects_verified'],'storage_buckets':result['storage_buckets_verified'],'storage_service_restore_verified':result['storage_service_restore_verified'],'production_access':False,'metadata_render_context':result['metadata_render_context'],'provider_schema_acls_restored':result['schema_acls_restored'],'checks':['encrypted dump and roles via mocked Drive round-trip','owners, RLS and ACL','app_state JSON and relational customers, bookings, payments, expenses, maintenance, subscriptions, installments, commissions; empty and non-public tables','all row fingerprints and sequences equal; source unchanged','encrypted Storage contents reconstructed into isolated tmpfs and SHA-256 matched; mocked source HTTP and Drive, not live Supabase service recovery']}))
 finally:b.docker(['rm','-f',name])
