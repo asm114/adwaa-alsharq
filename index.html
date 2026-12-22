@@ -166,7 +166,7 @@ body.modal-open{overflow:hidden;touch-action:none}
 button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .sheet{-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 img{content-visibility:auto}
-.app.auth-locked{display:none!important}
+.app#appRoot:not([data-core-ready]),.app.auth-locked{display:none!important}
 .auth-gate{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px;background:linear-gradient(145deg,#f7f5ef,#e8f3ef)}
 .auth-gate[hidden]{display:none!important}
 .auth-card{width:min(440px,100%);background:#fff;border:1px solid var(--line);border-radius:28px;padding:26px;box-shadow:0 18px 55px #0d4c3f24}
@@ -931,6 +931,7 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
     <div class="section-head"><div><h3>الحساب والاتصال</h3><div class="meta">إدارة الحساب وحالة المزامنة، وأدوات النسخ المحلية محفوظة عند الحاجة</div></div></div>
     <div style="padding:18px">
       <div id="syncStatus" class="notice">جاري الاتصال بقاعدة البيانات...</div>
+      <button id="retryPendingCore" type="button" class="secondary" onclick="retryPendingCore(this)" hidden>إعادة مزامنة التعديل المحفوظ</button>
       <button id="exportPendingCore" type="button" class="secondary" onclick="exportPendingCoreSnapshot()" hidden>تنزيل التعديل غير المؤكد للمراجعة</button>
       <div class="auth-user-row"><div><b>الحساب المسجل</b><div id="signedInEmail" class="meta">—</div></div><button class="danger" type="button" onclick="logoutManager()">تسجيل الخروج</button></div>
       <label class="auth-save-button" style="margin:12px 0"><input id="helpEnabledToggle" type="checkbox" onchange="setHelpEnabled(this.checked)" style="width:auto"> <span><b>إظهار تعليمات المساعدة</b><small class="meta" style="display:block">تشغيل / إيقاف أيقونات ⓘ على هذا الجهاز.</small></span></label>
@@ -1334,7 +1335,7 @@ const DEFAULT_WELCOME_STAY=`يسرّنا استقبالكم في منتجع أض
 
 نسعد بخدمتكم، ونتمنى لكم إقامة طيبة.`;
 function readLocalDB(){try{return JSON.parse(localStorage.getItem('adwaaDB')||'null')}catch(err){console.warn('تعذر قراءة النسخة المحلية',err);return null}}
-let db=readLocalDB()||{bookings:[],expenses:[],cleaningTasks:[],notifications:[],customerNotes:{},customerCredits:[],accountingNotes:[],resortAccount:{calibration:null,financialRepairVersion:0,manualMovements:[]},backupHistory:[],auditLog:[],settings:{waNumber:'',welcomeMsgDaily:DEFAULT_WELCOME_DAILY,welcomeMsgStay:DEFAULT_WELCOME_STAY,resortStatus:'ready',resortStatusUpdated:'',calendarMode:'both',commissionEnabled:true,commissionMethod:'per_day',commissionRate:100},seq:1};
+let db={bookings:[],expenses:[],cleaningTasks:[],notifications:[],customerNotes:{},customerCredits:[],accountingNotes:[],resortAccount:{calibration:null,financialRepairVersion:0,manualMovements:[]},backupHistory:[],auditLog:[],settings:{waNumber:'',welcomeMsgDaily:DEFAULT_WELCOME_DAILY,welcomeMsgStay:DEFAULT_WELCOME_STAY,resortStatus:'ready',resortStatusUpdated:'',calendarMode:'both',commissionEnabled:true,commissionMethod:'per_day',commissionRate:100},seq:1};
 const HELP_CONTENT={
   contract:{title:'متى يُستخدم العقد؟',text:'يُرسل العقد بعد الاتفاق مع العميل على التاريخ والسعر، وقبل تأكيد الحجز نهائيًا. يوضح العقد الشروط وأوقات الدخول والخروج ومسؤولية الأضرار.'},
   invoice:{title:'متى تُرسل الفاتورة النهائية؟',text:'تُرسل الفاتورة النهائية بعد استلام كامل مبلغ الحجز. يجب أن يظهر المتبقي صفرًا وحالة الدفع: مدفوع بالكامل.'},
@@ -1451,6 +1452,8 @@ async function saveManagerCredentialPreference(email,password){
   }
 }
 function showLogin(){
+  ownedPendingCore=null;coreRevision=undefined;remoteReady=false;lastConfirmedRemoteHash='';
+  document.getElementById('appRoot')?.removeAttribute('data-core-ready');
   currentUser=null;
   document.getElementById('authGate')?.removeAttribute('hidden');
   document.getElementById('appRoot')?.classList.add('auth-locked');
@@ -1464,8 +1467,17 @@ async function showApplication(user){
   document.getElementById('appRoot')?.classList.remove('auth-locked');
   const email=document.getElementById('signedInEmail');
   if(email)email.textContent=currentUser.email||'حساب المدير';
+  document.getElementById('appRoot')?.removeAttribute('data-core-ready');
+  coreRevision=undefined;
+  const loaded=await loadRemoteData();
+  if(currentUser?.id!==user.id)return;
+  if(coreRevision===undefined||(!loaded&&!readPendingCoreSnapshot())){
+    showLogin();hideLaunchSplash();
+    setAuthStatus('تعذر تأكيد وصول الحساب لبيانات الإدارة. تحقق من الاتصال ثم أعد تسجيل الدخول.','error');
+    return;
+  }
   renderAll();
-  await loadRemoteData();
+  document.getElementById('appRoot')?.setAttribute('data-core-ready','');
   subscribeRealtime();
   hideLaunchSplash();
 }
@@ -1510,6 +1522,7 @@ async function initializeSecureApp(){
   }
   supabaseClient.auth.onAuthStateChange((event,session)=>{
     if(event==='SIGNED_OUT'||!session?.user){showLogin();return}
+    if(currentUser?.id&&currentUser.id!==session.user.id){showLogin();return}
     currentUser=session.user;
   });
   setTimeout(hideLaunchSplash,3500);
@@ -1577,8 +1590,9 @@ async function renderDataProtectionSyncStatus(){
 
 async function loadRemoteData(){
   if(!currentUser){showLogin();return}
+  const owner=currentUser.id,base=coreRevision,initialPending=readPendingRaw();
   const pending=readPendingCoreSnapshot();
-  if(pending)db=normalizeDB(pending.snapshot);
+  if(coreWriteInFlight)return false;
   try{
     const {data,error}=await supabaseClient
       .from('app_state')
@@ -1588,22 +1602,26 @@ async function loadRemoteData(){
 
     if(error) throw error;
 
-    coreRevision=data?.updated_at??null;
+    if(currentUser?.id!==owner||base!==coreRevision||coreWriteInFlight||initialPending!==readPendingRaw())return false;
+    if(!Array.isArray(data?.data?.bookings)||!Array.isArray(data?.data?.expenses)||!data.updated_at)throw new Error('تعذر قراءة سجل الإدارة. لم تُرسل أي بيانات محلية.');
+    coreRevision=data.updated_at;
+    if(pending){db=normalizeDB(pending.snapshot);invalidateCaches()}
     let confirmed=data?.data;
     if(pending){
-      if(confirmed&&await dataStateHash(confirmed)===await dataStateHash(db)){
-        clearPendingCoreSnapshot();
+      const expectedHash=await dataStateHash(confirmed);
+      if(expectedHash&&expectedHash===await dataStateHash(db)){
+        if(currentUser?.id!==owner)return false;
+        clearPendingCoreSnapshot(initialPending);
       }else{
+        if(currentUser?.id!==owner)return false;
         if(coreRevision!==pending.revision)throw new Error('تغيرت بيانات السحابة من جهاز آخر. بقي تعديلك محفوظًا على هذا الجهاز.');
-        confirmed=(await queueCoreWrite(()=>writeCoreSnapshot(db))).data;
+        confirmed=(await queueCoreWrite(()=>writeCoreSnapshot(pending.snapshot,initialPending))).data;
       }
     }else if(confirmed){
       const migrationBackup=await createPreMigrationBackupFromData(confirmed,'commission-states-v1','نسخة تلقائية قبل توحيد حالات العمولة وأنواع السجلات');
+      if(currentUser?.id!==owner||coreRevision!==data.updated_at||coreWriteInFlight||readPendingCoreSnapshot())return false;
       db=normalizeDB(confirmed);
       if(migrationBackup){db.backupHistory=Array.isArray(db.backupHistory)?db.backupHistory:[];db.backupHistory.unshift(migrationBackup)}
-    }else{
-      db=normalizeDB(db);
-      confirmed=(await queueCoreWrite(()=>writeCoreSnapshot(db))).data;
     }
 
     invalidateCaches();
@@ -1630,36 +1648,59 @@ async function loadRemoteData(){
 
 let coreWriteQueue=Promise.resolve();
 function queueCoreWrite(write){
-  const task=coreWriteQueue.then(write);
+  const owner=currentUser?.id;
+  const queuedRevision=coreRevision;
+  const task=coreWriteQueue.then(()=>{
+    if(!owner||owner!==currentUser?.id)throw new Error('تغير الحساب. أعد تسجيل الدخول.');
+    if(queuedRevision===undefined||coreRevision===undefined)throw new Error('انتظر حتى تكتمل قراءة البيانات من السحابة.');
+    return write();
+  });
   coreWriteQueue=task.catch(()=>{});
   return task;
 }
 
+let ownedPendingCore=null;
 function pendingCoreKey(){
   return 'adwaaPendingCore:'+SUPABASE_PROJECT_REF+':'+location.pathname.replace(/index\.html$/,'')+':'+(currentUser?.id||'');
 }
+function readPendingRaw(){try{return localStorage.getItem(pendingCoreKey())}catch(_){return null}}
 function readPendingCoreSnapshot(){
   if(!currentUser?.id)return null;
-  try{return JSON.parse(localStorage.getItem(pendingCoreKey())||'null')}catch(_){return null}
+  try{const value=JSON.parse(readPendingRaw()||'null');return value?.snapshot&&typeof value.revision==='string'?value:null}catch(_){return null}
 }
-function clearPendingCoreSnapshot(){
-  localStorage.removeItem(pendingCoreKey());
+function clearPendingCoreSnapshot(expected){
+  const key=pendingCoreKey();
+  if(localStorage.getItem(key)!==expected)throw new Error('يوجد تعديل أحدث على الجهاز. احتفظنا به للمراجعة.');
+  localStorage.removeItem(key);
+  ownedPendingCore=null;
 }
 function exportPendingCoreSnapshot(){
   const pending=readPendingCoreSnapshot();
   if(pending)download('adwaa-pending-edit.json',JSON.stringify(pending.snapshot,null,2),'application/json');
 }
 
-async function writeCoreSnapshot(snapshot){
+async function writeCoreSnapshot(snapshot,replay){
+  const owner=currentUser?.id;
+  const assertOwner=()=>{if(!owner||currentUser?.id!==owner)throw new Error('تغيّرت جلسة المدير. أعد فتح التطبيق.')};
   if(!currentUser?.id)throw new Error('انتهت جلسة الدخول. سجّل الدخول ثم أعد المحاولة.');
   const pending=readPendingCoreSnapshot();
   if(coreRevision===undefined)throw new Error('انتظر حتى تكتمل قراءة البيانات من السحابة.');
   const revision=pending?pending.revision:coreRevision;
   if(pending&&revision!==coreRevision)throw new Error('يوجد تعديل محلي متعارض مع تعديل من جهاز آخر. نزّل نسخة التعديل للمراجعة.');
-  localStorage.setItem(pendingCoreKey(),JSON.stringify({revision,snapshot}));
+  const key=pendingCoreKey(),previous=localStorage.getItem(key);
+  if(previous&&(!pending||JSON.stringify(pending)!==previous))throw new Error('تعذرت قراءة التعديل السابق على الجهاز.');
+  if(replay!==undefined&&previous!==replay)throw new Error('تغيّر التعديل المحلي. أعد التحديث.');
+  const staged=JSON.stringify({revision,snapshot});
+  if(pending&&previous!==staged&&replay===undefined&&ownedPendingCore!==previous){
+    throw new Error('يوجد تعديل سابق غير مؤكد. افتح الحساب والاتصال وأعد المزامنة أولًا.');
+  }
+  localStorage.setItem(key,staged);
+  ownedPendingCore=staged;
   coreWriteInFlight=true;
   try{
     const hash=await dataStateHash(snapshot);
+    assertOwner();
+    if(!hash)throw new Error('تعذر التحقق من تطابق البيانات. بقي التعديل محفوظًا على الجهاز.');
     const updated_at=new Date(Math.max(Date.now(),(Date.parse(revision)||0)+1)).toISOString();
     const payload={data:snapshot,updated_at};
     let writeError;
@@ -1669,15 +1710,16 @@ async function writeCoreSnapshot(snapshot){
       const {data,error}=await query.select('data,updated_at').maybeSingle();
       if(error)throw error;
       if(data?.updated_at&&await dataStateHash(data.data)===hash){
-        coreRevision=data.updated_at;
-        clearPendingCoreSnapshot();
+        assertOwner();coreRevision=data.updated_at;
+        clearPendingCoreSnapshot(staged);
         return {data:data.data,hash};
       }
     }catch(error){writeError=error}
+    assertOwner();
     const {data,error}=await supabaseClient.from('app_state').select('data,updated_at').eq('id',STATE_ROW_ID).maybeSingle();
     if(!error&&data?.updated_at&&await dataStateHash(data.data)===hash){
-      coreRevision=data.updated_at;
-      clearPendingCoreSnapshot();
+      assertOwner();coreRevision=data.updated_at;
+      clearPendingCoreSnapshot(staged);
       return {data:data.data,hash};
     }
     throw writeError||error||new Error('تغيرت بيانات السحابة من جهاز آخر. بقي تعديلك محفوظًا على هذا الجهاز.');
@@ -1716,6 +1758,8 @@ async function confirmPersistedSnapshot(hash){
 window.__adwaaReconciliationContext=()=>({db,currentUser,persist});
 
 function setSyncStatus(text,type){
+  const retry=document.getElementById('retryPendingCore');
+  if(retry)retry.hidden=!readPendingCoreSnapshot();
   const exportButton=document.getElementById('exportPendingCore');
   if(exportButton)exportButton.hidden=!readPendingCoreSnapshot();
   const el=document.getElementById('syncStatus');
@@ -1726,10 +1770,12 @@ function setSyncStatus(text,type){
 }
 
 function subscribeRealtime(){
+  const owner=currentUser?.id;
   try{if(realtimeChannel)supabaseClient.removeChannel(realtimeChannel);}catch(_){ }
   realtimeChannel=supabaseClient
     .channel('adwaa-app-state-v92')
     .on('postgres_changes',{event:'*',schema:'public',table:'app_state',filter:`id=eq.${STATE_ROW_ID}`},async payload=>{
+      if(!owner||currentUser?.id!==owner||coreRevision===undefined)return;
       const next=payload.new?.data;if(!next||!payload.new.updated_at||coreWriteInFlight||readPendingCoreSnapshot())return;
       if(coreRevision&&Date.parse(payload.new.updated_at)<=Date.parse(coreRevision))return;
       const modalOpen=document.getElementById('bookingModal')?.classList.contains('open');
@@ -1882,8 +1928,8 @@ async function runSystemDatabaseHealthCheck(){
     if(writeError)throw writeError;
     databaseHealthCheck.write=true;lastSuccessfulWriteAt=new Date().toISOString();
     const remoteHash=await dataStateHash(written.data);
-    databaseHealthCheck.sync=!!written?.data&&written.id===STATE_ROW_ID;
-    if(!databaseHealthCheck.sync)throw new Error('تعذر تأكيد أن القراءة والكتابة تمت على سجل المدير نفسه في Supabase.');
+    databaseHealthCheck.sync=!!written?.data&&written.id===STATE_ROW_ID&&!!remoteHash&&!readPendingCoreSnapshot()&&remoteHash===await dataStateHash(db);
+    if(!databaseHealthCheck.sync)throw new Error('تعذر تأكيد تطابق بيانات هذا الجهاز مع السحابة. راجع حالة المزامنة.');
     remoteReady=true;lastConfirmedRemoteHash=remoteHash;lastSyncError='';setSyncStatus('متصل ومتزامن بحساب المدير','ok');
   }catch(err){
     databaseHealthCheck.error=String(err?.message||err||'فشل فحص قاعدة البيانات');lastSyncError=databaseHealthCheck.error;
@@ -2726,10 +2772,47 @@ async function saveBooking(e){
   if(saved!==true)return;
   closeModal('bookingModal');
 }
+async function protectBeforeDelete(label){
+  const owner=currentUser?.id,revision=coreRevision,original=db;
+  if(!owner||!remoteReady||coreWriteInFlight||readPendingCoreSnapshot()){
+    alert('أكمل مزامنة التعديلات قبل الحذف.');return false;
+  }
+  const record=await createPreMigrationBackupFromData(db,'delete-'+crypto.randomUUID(),'قبل حذف '+label);
+  if(!record?.verified||currentUser?.id!==owner||coreRevision!==revision||db!==original||coreWriteInFlight||readPendingCoreSnapshot()){
+    alert('لم يتم الحذف. تعذر تأكيد نقطة الاستعادة أو تغيّرت البيانات.');return false;
+  }
+  db.backupHistory.unshift(record);
+  return true;
+}
+async function retryPendingCore(button){
+  if(button.disabled||coreWriteInFlight||!readPendingCoreSnapshot())return;
+  button.disabled=true;
+  try{
+    if(await loadRemoteData()){renderAll();return}
+    const pending=readPendingCoreSnapshot();
+    if(!pending||coreRevision===undefined||pending.revision===coreRevision)return;
+    if(!confirm('يوجد تعديل أحدث في السحابة. هل تريد حفظ التعديل المحلي في سجل النسخ على هذا الجهاز وفتح نسخة السحابة؟ لن يُدمج التعديل تلقائيًا.'))return;
+    const owner=currentUser?.id,expected=localStorage.getItem(pendingCoreKey());
+    const saved=await createPreMigrationBackupFromData(pending.snapshot,'conflict-'+crypto.randomUUID(),'تعديل محلي متعارض');
+    if(!saved?.verified)throw new Error('تعذر حفظ النسخة المحلية، بقي التعديل معلقًا.');
+    const {data,error}=await supabaseClient.from('app_state').select('data,updated_at').eq('id',STATE_ROW_ID).maybeSingle();
+    if(error||!Array.isArray(data?.data?.bookings)||!Array.isArray(data?.data?.expenses)||!data.updated_at||currentUser?.id!==owner||coreWriteInFlight)throw new Error('تعذر تحديث السحابة. بقي التعديل محفوظًا محليًا.');
+    const next=normalizeDB(data.data);
+    const historyKey=pendingCoreKey()+':conflicts';
+    const history=JSON.parse(localStorage.getItem(historyKey)||'[]');
+    localStorage.setItem(historyKey,JSON.stringify([saved,...history]));
+    clearPendingCoreSnapshot(expected);
+    db=next;coreRevision=data.updated_at;remoteReady=true;lastSyncError='';lastSuccessfulReadAt=new Date().toISOString();
+    invalidateCaches();renderAll();await markRemoteStateConfirmed(data.data);
+    setSyncStatus('فُتحت نسخة السحابة. التعديل السابق في سجل النسخ على هذا الجهاز.','ok');
+  }catch(error){setSyncStatus(String(error.message||error),'error')}
+  finally{button.disabled=false}
+}
 async function deleteBooking(){
   const id=bId.value;const old=db.bookings.find(x=>x.id===id);
   if(!old||!confirm('هل تريد حذف هذا الحجز نهائيًا؟'))return;
-  db.bookings=db.bookings.filter(x=>x.id!==id);invalidateCaches();addAudit('حذف','حجز',`${old.name} — #${old.code}`,old,null);await persist();closeModal('bookingModal');
+  if(!await protectBeforeDelete('حجز')||!db.bookings.includes(old))return;
+  db.bookings=db.bookings.filter(x=>x.id!==id);invalidateCaches();addAudit('حذف','حجز',`${old.name} — #${old.code}`,old,null);if(await persist())closeModal('bookingModal');
 }
 
 function localDateTimeValue(iso){if(!iso)return '';const d=new Date(iso);if(Number.isNaN(d.getTime()))return '';const pad=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`}
@@ -2989,7 +3072,8 @@ async function undoCommissionReceived(bookingId){
 }
 async function deleteCurrentExpense(){
   const id=eId.value,old=db.expenses.find(e=>e.id===id);if(!id||!old||!confirm('حذف المصروف؟'))return;
-  db.expenses=db.expenses.filter(e=>e.id!==id);addAudit('حذف','مصروف',`${old.ref||''} — ${old.title||''}`,old,null);await persist();closeModal('expenseModal');
+  if(!await protectBeforeDelete('مصروف')||!db.expenses.includes(old))return;
+  db.expenses=db.expenses.filter(e=>e.id!==id);addAudit('حذف','مصروف',`${old.ref||''} — ${old.title||''}`,old,null);if(await persist())closeModal('expenseModal');
 }
 function removeExpense(id){openExpense(id)}
 
@@ -3674,7 +3758,9 @@ function createRestorePoint(){return createBackup('نقطة استعادة',{dow
 function createPreChangeBackup(reason='تغيير بنية البيانات'){return createBackup('قبل التغيير',{downloadFile:false,silent:true,preferDirectory:true,note:`نسخة تلقائية قبل ${reason}`})}
 async function renderBackupHistory(){
   const body=document.getElementById('backupHistoryBody');if(!body)return;
-  const rows=(db.backupHistory||[]);if(!rows.length){body.innerHTML='<tr><td colspan="5" class="empty">لم تُنشأ نسخ احتياطية بعد</td></tr>';return}
+  let conflicts=[];
+  try{if(currentUser?.id)conflicts=JSON.parse(localStorage.getItem(pendingCoreKey()+':conflicts')||'[]').filter(r=>/^[a-z0-9_-]+$/i.test(r.id))}catch(_){}
+  const rows=[...conflicts,...(db.backupHistory||[])];if(!rows.length){body.innerHTML='<tr><td colspan="5" class="empty">لم تُنشأ نسخ احتياطية بعد</td></tr>';return}
   body.innerHTML='<tr><td colspan="5" class="empty">جاري قراءة سجل النسخ...</td></tr>';
   const available=await backupVaultAvailability(rows.map(r=>r.id));
   body.innerHTML=rows.map(r=>`<tr><td><b>${formatDateTime(r.createdAt)}</b><div class="meta">v${escapeHtml(r.version||'—')}</div></td><td>${formatBytes(r.size)}</td><td>${escapeHtml(r.user||'الفوزان')}</td><td><span class="backup-type">${escapeHtml(r.type||'يدوي')}</span></td><td><div class="table-actions">${available[r.id]?`<button class="secondary" onclick="downloadStoredBackup('${r.id}')">تحميل</button><button class="primary" onclick="restoreStoredBackup('${r.id}')">استعادة</button>`:`<span class="local-missing">الملف غير موجود على هذا الجهاز؛ استخدم «استعادة من ملف»</span>`}</div></td></tr>`).join('');
