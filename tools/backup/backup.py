@@ -421,7 +421,18 @@ def isolated_restore(directory,manifest):
         roles_script="set -e; sed 's/^CREATE ROLE "+reader_user+";$/-- initdb already created bootstrap role/' /tmp/roles > /tmp/roles-restore; psql -h 127.0.0.1 -X -v ON_ERROR_STOP=1 -U "+reader_user+" -d postgres -f /tmp/roles-restore"
         try:docker(['exec',name,'sh','-c',roles_script])
         except subprocess.CalledProcessError:raise RestoreError('RESTORE_ROLES_FAILED') from None
-        try:docker(['exec','-e','PGAPPNAME='+RESTORE_APPLICATION,name,'pg_restore','--verbose','-h','127.0.0.1','-U',reader_user,'--exit-on-error','-d','postgres','/tmp/database'])
+        from restore_compat import normalize_pre_data
+        try:
+            schema=docker(['exec',name,'sh','-ec','pg_restore --exit-on-error --section=pre-data --file=/tmp/pre-data.sql /tmp/database && cat /tmp/pre-data.sql']).stdout
+            schema,compat_count=normalize_pre_data(schema)
+            args=['exec','-e','PGAPPNAME='+RESTORE_APPLICATION]
+            connection=['-h','127.0.0.1','-U',reader_user,'-d','postgres']
+            sections=[]
+            if compat_count:
+                docker(args+['-i',name,'psql','-X','-q','-v','ON_ERROR_STOP=1']+connection,input=schema)
+                sections=['--section=data','--section=post-data']
+            del schema
+            docker(args+[name,'pg_restore','--verbose','--exit-on-error']+sections+connection+['/tmp/database'])
         except subprocess.CalledProcessError as error:
             server_log=b''
             try:server_log=docker(['exec',name,'cat','/tmp/pg-diagnostics/restore.log']).stdout
@@ -521,7 +532,7 @@ def isolated_restore(directory,manifest):
             storage_result=restore(engine(),name,verification['storage'])
             if os.environ.get('BACKUP_VERIFY_STORAGE_SERVICE')=='true':
                 storage_result.update(verify_storage_service(directory,manifest))
-        return {'restore_verified':True,'backup_id':backup_id,'project':PROJECT,'tables_verified':len(verification['tables']),'rows_verified':sum(t['rows'] for t in verification['tables']),'sequences_verified':len(verification['sequences']),'large_objects_verified':len(verification['large_objects']),'metadata_render_context':render_context,'acl_comparison':'postgresql_effective_grants',**extension_metadata,**storage_result}
+        return {'restore_verified':True,'isolated_pg_attver_options_omitted':compat_count,'backup_id':backup_id,'project':PROJECT,'tables_verified':len(verification['tables']),'rows_verified':sum(t['rows'] for t in verification['tables']),'sequences_verified':len(verification['sequences']),'large_objects_verified':len(verification['large_objects']),'metadata_render_context':render_context,'acl_comparison':'postgresql_effective_grants',**extension_metadata,**storage_result}
     finally:docker(['rm','-f',name])
 
 def verify_storage_service(directory,manifest):

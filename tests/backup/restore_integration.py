@@ -190,11 +190,24 @@ try:
                 print(json.dumps({'synthetic_schema_mismatch_rejected':True,'diagnostics_redacted':True,'production_access':False}))
                 raise SystemExit(0)
             raise AssertionError('Changed schema owner was incorrectly accepted')
+        # Stock PostgreSQL cannot create Supabase's private column option.
+        # Inject its exact DDL solely in the synthetic Core pre-data stream.
+        if os.environ.get('BACKUP_TARGET','core')=='core':
+            import restore_compat
+            original_normalize=restore_compat.normalize_pre_data
+            def with_provider_hint(schema):
+                hint=(b'-- Name: messages_2026_12_14; Type: TABLE; Schema: realtime; Owner: postgres\n'
+                      b'ALTER TABLE ONLY realtime.messages_2026_12_14 ALTER COLUMN topic SET (pg_attver=68182627600);\n')
+                normalized,n=original_normalize(hint+schema)
+                assert n==1 and normalized.endswith(schema)
+                return normalized,n
+            restore_compat.normalize_pre_data=with_provider_hint
         try:result=b.isolated_restore(d,manifest)
         except b.RestoreError as error:
             print(json.dumps({'code':error.code,'storage_service_diagnostic':getattr(error,'storage_service_diagnostic',None)}))
             raise
         assert result['restore_verified'] is True
+        if os.environ.get('BACKUP_TARGET','core')=='core':assert result['isolated_pg_attver_options_omitted']==1
         assert result['schema_acls_restored']==2
         assert result['relation_acls_restored']==(1 if b.PROJECT=='ztqqdjryvecscidxxbfe' else 0)
         assert sum(len(row['missing_grants_replayed']) for row in result['schema_acl_restore_diagnostics'])==3
