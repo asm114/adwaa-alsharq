@@ -1,0 +1,26 @@
+#bankMatch[hidden],#expenses[data-workspace-finance-view="bank"]>:is(.finance-summary,.finance-toolbar,.grid,.section:not(#bankMatch),#workspaceFinanceScope,#workspaceMetricToggle){display:none!important}
+#bankMatch{color:#183e36;min-width:0}
+#bankMatch .bm-body{padding:clamp(12px,2vw,24px)}
+#bankMatch .bm-grid,#bmForm{display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr))}
+#bankMatch .bm-grid>div{padding:16px;background:#eef6f2;border-radius:14px;display:grid;gap:6px;min-width:0}
+#bankMatch .bm-grid strong{font-size:clamp(17px,2vw,23px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#bankMatch .bm-grid:first-child>div:first-child{background:#114d41;color:white}
+#bmState{padding:6px 11px;border-radius:16px;background:#e7f3ef;font-size:13px}
+#bankMatch [data-warn=true]{background:#fff0d9;color:#7c4100}
+#bmForm{margin-top:20px;grid-template-columns:1fr 1.3fr auto;align-items:end}
+#bmForm input{margin-top:6px;width:100%;min-height:46px}
+#bmForm label{min-width:0;font-size:14px;font-weight:600}
+#bmForm button{min-height:46px}
+#bankMatch details{margin-top:18px;border-top:1px solid #d9e6df;padding-block:14px}
+#bankMatch summary{cursor:pointer;font-weight:700}
+#bmLog{padding:0;list-style:none}
+#bmLog li{padding:12px 0;border-bottom:1px solid #e2eae7;line-height:1.9;overflow-wrap:anywhere}
+#bmLog span{display:block}
+#bmFeedback{margin:10px 0}
+body.amounts-hidden #bankMatch :is(.money,input,#bmLog){visibility:hidden!important}
+@media(max-width:720px){
+ #bmForm,#bankMatch .bm-grid{grid-template-columns:1fr}
+ #bankMatch .bm-grid>div{grid-template-columns:1fr auto;align-items:center;padding:12px}
+ #bankMatch .bm-grid strong{max-width:48vw}
+ #bankMatch .section-head{flex-wrap:wrap;gap:8px}
+}
