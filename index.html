@@ -1291,7 +1291,7 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
 <div class="meta" style="margin-bottom:12px">اختر الحالة الحالية، وستظهر مباشرة على جميع الأجهزة.</div>
 <div id="resortStatusOptions" class="status-options"></div>
 </div></div>
-<script src="supabase-config.staging.js?v=20261207-2"></script>
+<script src="supabase-config.staging.js?v=20261222-1"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="booking-financial-core.js?v=20260922-1"></script>
@@ -1705,6 +1705,36 @@ function exportPendingCoreSnapshot(){
   if(pending)download('adwaa-pending-edit.json',JSON.stringify(pending.snapshot,null,2),'application/json');
 }
 
+function pendingStorageError(){
+  const error=new Error('امتلأت مساحة التخزين على هذا الجهاز وتعذر حماية التعديل قبل إرساله. احتفظ بالصفحة مفتوحة ولا تمسح بيانات المتصفح. لم يُرسل التعديل إلى Supabase.');
+  error.code='LOCAL_PENDING_STORAGE_FAILED';
+  return error;
+}
+async function stagePendingCoreSnapshot(key,staged,snapshot,previous,owner){
+  try{localStorage.setItem(key,staged);return}catch(error){
+    if(!['QuotaExceededError','NS_ERROR_DOM_QUOTA_REACHED'].includes(error?.name)&&![22,1014].includes(error?.code))throw error;
+  }
+  // Only replace the rebuildable cache when its entire contents are already
+  // in this pending snapshot, or match the last confirmed cloud snapshot.
+  // Never evict an unconfirmed edit, another account's key, or a backup.
+  const cached=localStorage.getItem('adwaaDB');
+  let replaceable=!!cached&&cached===JSON.stringify(snapshot);
+  if(!replaceable&&cached&&lastConfirmedRemoteHash){
+    try{replaceable=await dataStateHash(JSON.parse(cached))===lastConfirmedRemoteHash}catch(_){}
+  }
+  if(!replaceable)throw pendingStorageError();
+  if(currentUser?.id!==owner||localStorage.getItem(key)!==previous||localStorage.getItem('adwaaDB')!==cached){
+    throw new Error('تغيرت البيانات المحلية أثناء تجهيز الحفظ. احتفظنا بها؛ أعد التحديث قبل المحاولة.');
+  }
+  // No await between removal and the atomic setItem. If it still cannot fit,
+  // restore the exact cache and do not start a remote write.
+  localStorage.removeItem('adwaaDB');
+  try{localStorage.setItem(key,staged)}catch(error){
+    try{localStorage.setItem('adwaaDB',cached)}catch(_){}
+    throw pendingStorageError();
+  }
+}
+
 async function writeCoreSnapshot(snapshot,replay){
   const owner=currentUser?.id;
   const assertOwner=()=>{if(!owner||currentUser?.id!==owner)throw new Error('تغيّرت جلسة المدير. أعد فتح التطبيق.')};
@@ -1720,10 +1750,10 @@ async function writeCoreSnapshot(snapshot,replay){
   if(pending&&previous!==staged&&replay===undefined&&ownedPendingCore!==previous){
     throw new Error('يوجد تعديل سابق غير مؤكد. افتح الحساب والاتصال وأعد المزامنة أولًا.');
   }
-  localStorage.setItem(key,staged);
-  ownedPendingCore=staged;
   coreWriteInFlight=true;
   try{
+    await stagePendingCoreSnapshot(key,staged,snapshot,previous,owner);
+    ownedPendingCore=staged;
     const hash=await dataStateHash(snapshot);
     assertOwner();
     if(!hash)throw new Error('تعذر التحقق من تطابق البيانات. بقي التعديل محفوظًا على الجهاز.');

@@ -8,7 +8,7 @@ const PRODUCTION_PUBLISHABLE_KEY='sb_publishable_BFTIR_8VK2qQuKnl2c-jDA_cMnWz0E-
 const PRODUCTION_GITHUB_HOST='asm114.github.io';
 const PRODUCTION_GITHUB_PATH='/adwaa-alsharq';
 const PRODUCTION_VERCEL_HOST='adwaa-alsharq.vercel.app';
-const BOOKING_SAVE_VERSION='20261207-2';
+const BOOKING_SAVE_VERSION='20261222-1';
 const hostname=String(window.location?.hostname||'').toLowerCase();
 const pathname=String(window.location?.pathname||'');
 const isProductionGithubPages=hostname===PRODUCTION_GITHUB_HOST&&(
@@ -228,9 +228,10 @@ async function saveBookingAuthoritatively(event){
     const idInput=bookingField('bId');if(idInput)idInput.value=stagedBooking?.id||originalFormId;
     remoteReady=false;
     lastSyncError=String(error?.message||error||'تعذر حفظ الحجز');
-    setSyncStatus('فشل حفظ الحجز في Supabase','error');
+    const localStorageFailed=error?.code==='LOCAL_PENDING_STORAGE_FAILED';
+    setSyncStatus(localStorageFailed?'تعذر حماية التعديل على الجهاز':'فشل حفظ الحجز في Supabase','error');
     window.__adwaaLastBookingSaveConfirmed={ok:false,id:stagedBooking?.id||originalFormId,code,error:lastSyncError,mode:'authoritative-submit',version:BOOKING_SAVE_VERSION,at:new Date().toISOString()};
-    showBookingSaveStatus('error','فشل الحفظ المباشر في Supabase',lastSyncError);
+    showBookingSaveStatus('error',localStorageFailed?'تعذر الحفظ بسبب مساحة الجهاز':'فشل الحفظ المباشر في Supabase',lastSyncError);
     console.error('Authoritative booking save failed:',error);
     document.getElementById('bookingModal')?.classList.add('open');
     document.body.classList.add('modal-open');

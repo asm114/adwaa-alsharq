@@ -7,7 +7,7 @@ const html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const writer=html.slice(html.indexOf('function pendingCoreKey'),html.indexOf('async function persist(){'));
 const financialCore=fs.readFileSync(new URL('../booking-financial-core.js',import.meta.url),'utf8');
 
-async function submit({portalResult=true,portalThrows=false,coreFails=false,lostAck=false,retry=false,recordType='family',days=1,status='مؤكد',existing=false,conflict=null}={}){
+async function submit({quotaAlways=false,portalResult=true,portalThrows=false,coreFails=false,lostAck=false,retry=false,recordType='family',days=1,status='مؤكد',existing=false,conflict=null}={}){
   const fields={bId:existing?'new-id':'',bCode:'100',bRecordType:recordType,bName:'PRIVATE',bPhone:'PRIVATE',bDate:'2026-10-18',bType:days>1?'مبيت':'يومي',bStayDays:String(days),bPaid:recordType==='family'?'0':'100',bTotal:recordType==='family'?'0':'500',bStatus:status,bNotes:''};
   const elements=Object.fromEntries(Object.entries(fields).map(([key,value])=>[key,{value}]));
   const listeners={},statuses=[],events=[];
@@ -29,7 +29,7 @@ async function submit({portalResult=true,portalThrows=false,coreFails=false,lost
   const context=vm.createContext({window,document,URL,console,queueCoreWrite:write=>write(),crypto:{randomUUID:()=> 'new-id-'+(++uuidCount)},Date,location:window.location,
     currentUser:{id:'test-admin'},SUPABASE_PROJECT_REF:'test-project',STATE_ROW_ID:'main',supabaseClient:client,
     coreRevision:revision,coreWriteInFlight:false,dataStateHash:async value=>JSON.stringify(value),
-    localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},
+    localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>{if(quotaAlways&&key.startsWith('adwaaPendingCore:')){const error=new Error('The quota has been exceeded.');error.name='QuotaExceededError';throw error}storage.set(key,value)},removeItem:key=>storage.delete(key)},
     db:{bookings:existing?[{id:'new-id',code:'100',recordType:'family',date:'2026-10-18',status:'مؤكد',type:'يومي',stayDays:1,total:0,paid:0}]:[],seq:100,settings:{}},remoteReady:false,lastSuccessfulWriteAt:'',lastSuccessfulReadAt:'',lastSyncError:'',
     normalizeDB:value=>value,normalizeBookingCommission:value=>value,findBookingConflict:()=>conflict,nextAvailableDate:()=>null,
     addAudit(){},invalidateCaches(){},ensureCleaningTaskForBooking(){},confirmPersistedSnapshot:async()=>true,scheduleRenderAll(){},
@@ -103,4 +103,15 @@ test('retry after an unconfirmed core write preserves booking identity',async()=
   assert.equal(result.remote.bookings[0].id,result.firstId);
   assert.equal(result.context.db.seq,101);
   assert.equal(result.events.filter(event=>event==='portal-sync').length,1);
+});
+
+test('unrecoverable browser quota is shown as a device failure and never reaches either database',async()=>{
+  const h=await submit({quotaAlways:true});
+  assert.equal(h.writes,0);
+  assert.equal(h.window.__adwaaLastBookingSaveConfirmed.ok,false);
+  assert.equal(h.events.includes('portal-sync'),false);
+  assert.match(h.statuses.at(-1)[1],/مساحة الجهاز/);
+  assert.doesNotMatch(h.statuses.at(-1)[1],/Supabase/);
+  assert.equal(h.context.db.bookings.length,1);
+  assert.ok(h.elements.bId.value);
 });
