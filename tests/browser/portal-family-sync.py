@@ -62,6 +62,8 @@ class Database:
 
 def main():
  db=Database();checks=[];external=[];errors=[]
+ if os.environ.get('ADWAA_QUOTA_ONLY')=='true':
+  db.core['settings']['welcomeMsgDaily']='Synthetic storage fixture. '*4096
  def check(value,label):
   if not value:raise AssertionError(label)
   checks.append(label);print('PASS',label,flush=True)
@@ -137,13 +139,25 @@ def main():
       expected=expected or cell['date'] in dates
      if cell['disabled']!=expected:raise AssertionError('incorrect public availability: '+page.url+' '+cell['date'])
    check(True,'all remaining days match active source records and protected closures on all three public entry points')
-  def save(date=None,record_id=None,status='مؤكد',days=1,expect_sync=True):
+  def save(date=None,record_id=None,status='مؤكد',days=1,expect_sync=True,quota=False):
    admin.evaluate('([id,date])=>openBooking(id,date)',[record_id,date])
    admin.locator('#bRecordType').select_option('family')
    if date:admin.locator('#bDate').fill(date)
    admin.locator('#bType').select_option('مبيت' if days>1 else 'يومي')
    if days>1:admin.locator('#bStayDays').fill(str(days))
    admin.locator('#bStatus').select_option(status)
+   if quota:
+    # Fill actual browser localStorage, not a mocked Storage implementation.
+    # All contents and server responses in this context are synthetic.
+    stats=admin.evaluate("""()=>{
+      const key='isolated-quota-padding';let low=0,high=6*1024*1024,quotaSeen=false;
+      while(low+1<high){const mid=Math.floor((low+high)/2);
+        try{localStorage.setItem(key,'x'.repeat(mid));low=mid}
+        catch(error){if(error.name!=='QuotaExceededError')throw error;quotaSeen=true;high=mid}}
+      localStorage.setItem(key,'x'.repeat(Math.max(0,low-4096)));
+      return {quotaSeen,cacheBytes:localStorage.getItem('adwaaDB').length};
+    }""")
+    check(stats['quotaSeen'] and stats['cacheBytes']>4096,'real browser storage quota reached with synthetic padding')
    admin.evaluate('window.__adwaaLastBookingSaveConfirmed=null')
    admin.locator('button[type="submit"][form="bookingForm"]').click()
    admin.wait_for_function("window.__adwaaLastBookingSaveConfirmed && !window.__adwaaAuthoritativeBookingSaveBusy",timeout=15000)
@@ -153,6 +167,29 @@ def main():
    check(result['ok'] is True and result['portalSynced']==expect_sync,'actual form save confirmed: '+status+' '+str(date)+' sync='+str(expect_sync))
    return result['id']
   check(all(day(page,'2026-10-18',False) and day(page,'2026-10-20',True) and day(page,'2026-10-22',True) for page in public),'initial occupied, manual and free days correct on all three portal entry points')
+  if os.environ.get('ADWAA_QUOTA_ONLY')=='true':
+   original=copy.deepcopy(db.core['bookings'])
+   family31=save('2026-12-31',quota=True)
+   def retained(row):
+    actual=next((item for item in db.core['bookings'] if item['id']==row['id']),{})
+    return all(all(actual.get(key,{}).get(k)==v for k,v in value.items()) if isinstance(value,dict) else actual.get(key)==value for key,value in row.items())
+   check(all(retained(row) for row in original),'quota recovery preserves all original customer fields, payments and commission values')
+   check(len([row for row in db.periods if row['booking_id']==family31 and row['start_date']=='2026-12-31'])==1,'December 31 family presence creates exactly one closure despite full local storage')
+   for page in public:
+    page.reload(wait_until='load');page.wait_for_function("typeof availabilitySnapshot!=='undefined' ? availabilitySnapshot!==null : availabilityReady===true")
+    page.evaluate("async()=>{calendarCursor=new Date(2026,11,1);return await loadUnavailablePeriods()}")
+   check(all(day(page,'2026-12-31',True) and day(page,'2026-12-30',False) for page in public),'December 31 blocked and December 30 available on all three portal entry points')
+   admin.evaluate("localStorage.removeItem('isolated-quota-padding')")
+   save(record_id=family31,status='ملغي')
+   for page in public:
+    page.reload(wait_until='load');page.wait_for_function("typeof availabilitySnapshot!=='undefined' ? availabilitySnapshot!==null : availabilityReady===true")
+    page.evaluate("async()=>{calendarCursor=new Date(2026,11,1);return await loadUnavailablePeriods()}")
+   check(all(day(page,'2026-12-31',False) for page in public),'cancelling the quota-saved family record reopens only its day')
+   check(all(row in db.periods for row in db.initial),'manual, legacy and existing booking closures remain unchanged')
+   check(not external and not errors,'quota browser run made no external requests and raised no unhandled errors')
+   (OUT/'quota-results.json').write_text(json.dumps({'result':'PASS','checks':checks,'production_access':False},ensure_ascii=False,indent=2))
+   print('QUOTA BROWSER ALL CHECKS PASSED',len(checks),flush=True)
+   context.close();browser.close();return
   # Leave one public tab selected before administration saves a family presence.
   public[0].locator('[data-date="2026-10-18"]').click()
   family=save('2026-10-18')
